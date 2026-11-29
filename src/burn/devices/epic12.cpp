@@ -15,6 +15,7 @@ Redistributions may not be sold, nor may they be used in a commercial product or
 #include "epic12_fast.h"
 #include "epic12_packed.h"
 #include "epic12_packed_v4.h"
+#include "epic12_packed_v8.h"
 #include <chrono>
 #include <atomic>
 #include <math.h> // floor()
@@ -66,6 +67,14 @@ static int m_clip_margin_shadowcopy;
 static int m_gfx_size;
 static UINT32 *m_bitmaps;
 static UINT16 *m_bitmaps16; // optional native RGB555 + flag storage
+static unsigned m_packedPitch=0x2000;
+// Guest addresses and save streams retain the original flat 8192-pixel
+// rows. An optional 32-pixel host-only gap advances the cache-line
+// index between successive rows instead of aliasing a 16 KiB stride.
+static inline UINT16 *PackedAt(size_t flat){
+	return m_bitmaps16+flat+(flat>>13)*(m_packedPitch-0x2000);
+}
+
 static rectangle m_clip;
 
 static UINT64 epic12_device_blit_delay;
@@ -289,6 +298,48 @@ typedef const void (*epic12_device_blitfunction)(
 	// 6: -dest
 	// 7: *
 
+#if EPIC12_NEON
+// Only four layout loops, shared by all generated blend functions.
+// On valid contiguous logical spans use the ordinary vector kernel;
+// when an old serial operation crosses a flat row boundary preserve
+// its ordered pixel accesses via the logical-to-physical mapping.
+template<bool Flip,bool Trans>
+__attribute__((noinline)) static void PackedPaddedDraw(
+		int src_x,int src_y,int dst_x,int dst_y,int startx,int starty,int dimx,int dimy,int yf,
+		unsigned sm,unsigned dm,unsigned sa,unsigned da,unsigned tr,unsigned tg,unsigned tb,
+		bool tint,bool blend,bool neon){
+	const size_t n=dimx-startx;
+	const bool fast=neon && Epic12V8::enabled && Epic12Packed::specialized &&
+		Epic12V8::Eligible(sm,dm,tint,blend,Trans,n,dimy-starty);
+	Epic12V8::Plan plan;
+	if(fast)plan=Epic12V8::Prepare(sm,dm,sa,da,tr,tg,tb,tint,blend);
+	for(int y=starty;y<dimy;y++){
+		const INT64 d=INT64(dst_y+y)*0x2000+dst_x+startx;
+		const INT64 s=INT64((src_y+yf*y)&0x0fff)*0x2000+src_x+(Flip?-startx:startx);
+		const INT64 low=Flip?s-INT64(n-1):s,high=Flip?s:s+INT64(n-1);
+		if(d>=0 && d+INT64(n)<=m_gfx_size && low>=0 && high<m_gfx_size &&
+			(d>>13)==((d+INT64(n)-1)>>13) && (low>>13)==(high>>13)){
+			if(fast)Epic12V8::Row<Flip,Trans>(PackedAt(d),PackedAt(s),n,plan);
+			else Epic12Packed::Row<Flip,Trans>(PackedAt(d),PackedAt(s),n,
+				sm,dm,sa,da,tr,tg,tb,tint,blend,neon);
+			continue;
+		}
+		for(size_t x=0;x<n;x++){
+			const INT64 di=d+INT64(x),si=s+(Flip?-INT64(x):INT64(x));
+			// The original linear backend has undefined accesses
+			// outside the allocated VRAM. Never access padding or
+			// invalid host memory for such malformed coordinates.
+			if(di<0||di>=m_gfx_size||si<0||si>=m_gfx_size)continue;
+			const UINT16 pen=*PackedAt(si);
+			if(!Trans||(pen&0x8000)){
+				UINT16 &out=*PackedAt(di);
+				out=(tint||blend)?Epic12Packed::Pixel(pen,out,sm,dm,sa,da,tr,tg,tb,tint,blend):pen;
+			}
+		}
+	}
+}
+#endif
+
 #include "epic12_blit0.inc"
 #include "epic12_blit1.inc"
 #include "epic12_blit2.inc"
@@ -427,6 +478,7 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	dips = dippy;
 
 	m_gfx_size = 0x2000 * 0x1000;
+	m_packedPitch=0x2000;
 	// Limit packed VRAM to supported libretro builds: its state
 	// callback consumes a byte stream, not named standalone areas.
 #if defined(__LIBRETRO__) && EPIC12_NEON
@@ -436,13 +488,22 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	// V4A microbenchmarks improved, but matched games showed no
 	// meaningful win. Isolate V4B SH3 changes on the C48 renderer.
 	Epic12V4::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4_PACKED"),false);
-	if (Cv1kPerformanceOption(packed))
-		m_bitmaps16=(UINT16*)BurnMalloc(m_gfx_size*2);
+	Epic12V8::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_COLOR"),false);
+	if(Epic12V8::enabled)Epic12V8::Init();
+	if (Cv1kPerformanceOption(packed)){
+		if(Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_LAYOUT"),false))m_packedPitch=0x2020;
+		m_bitmaps16=(UINT16*)BurnMalloc(size_t(m_packedPitch)*0x1000*2);
+		if(!m_bitmaps16 && m_packedPitch!=0x2000){
+			m_packedPitch=0x2000;m_bitmaps16=(UINT16*)BurnMalloc(m_gfx_size*2);
+		}
+	}
 #endif
 	if (!m_bitmaps16) m_bitmaps=(UINT32*)BurnMalloc(m_gfx_size*4);
 	bprintf(PRINT_UI,_T("CV1000 EPIC12 VRAM: %s\n"),m_bitmaps16?_T("16-bit packed (experimental)"):_T("32-bit expanded"));
 	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 EPIC12 packed specialized rows: %s\n"),Epic12Packed::specialized?_T("enabled"):_T("disabled"));
 	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 V4A prepared packed renderer: %s\n"),Epic12V4::enabled?_T("enabled"):_T("disabled"));
+	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 V8 fused color renderer: %s\n"),Epic12V8::enabled?_T("enabled"):_T("disabled"));
+	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 V8 packed VRAM pitch: %u pixels\n"),m_packedPitch);
 
 	m_clip.set(0, 0x2000-1, 0, 0x1000-1);
 
@@ -646,6 +707,25 @@ static void gfx_upload(UINT32 *addr)
 	{
 		//dst = &m_bitmaps->pix(dst_y_start + y, 0);
 		const size_t offset=size_t(dst_y_start+y)*0x2000+dst_x_start;
+		if(m_bitmaps16 && m_packedPitch!=0x2000){
+			// Upload payloads may cross either the main RAM ring or
+			// a logical VRAM row. Consume exactly the original words.
+			size_t di=offset;UINT32 left=dimx;
+			while(left){
+				const UINT32 at=(*addr&m_main_rammask)>>1;
+				const UINT32 available=(m_main_ramsize>>1)-at;
+				UINT32 n=left<available?left:available;
+				if(di<size_t(m_gfx_size)){
+					const UINT32 span=0x2000-(di&0x1fff);
+					if(n>span)n=span;
+					const UINT32 bound=UINT32(size_t(m_gfx_size)-di);
+					if(n>bound)n=bound;
+					memcpy(PackedAt(di),m_ram16_copy+at,n*sizeof(UINT16));
+				}
+				*addr+=n*2;left-=n;di+=n;
+			}
+			continue;
+		}
 		dst=m_bitmaps16?nullptr:m_bitmaps+offset;
 		UINT16 *packed=m_bitmaps16?m_bitmaps16+offset:nullptr;
 
@@ -1880,7 +1960,7 @@ static void epic12_draw_screen16_24bpp()
 	{
 		const size_t row=((y-scrolly)&heightmask)*0x2000;
 		const UINT32 *s0=m_bitmaps16?nullptr:src+row;
-		const UINT16 *p0=m_bitmaps16?m_bitmaps16+row:nullptr;
+		const UINT16 *p0=m_bitmaps16?PackedAt(row):nullptr;
 		INT32 sx;
 
 		switch (nBurnBpp) {
@@ -1926,7 +2006,7 @@ void epic12_draw_screen(UINT8 &recalc_palette)
 	{
 		const size_t row=((y-scrolly)&heightmask)*0x2000;
 		const UINT32 *s0=m_bitmaps16?nullptr:src+row;
-		const UINT16 *p0=m_bitmaps16?m_bitmaps16+row:nullptr;
+		const UINT16 *p0=m_bitmaps16?PackedAt(row):nullptr;
 		UINT32 *d0 = dst + (y * nScreenWidth);
 		UINT32 sx = UINT32(-scrollx) & widthmask;
 		INT32 left = nScreenWidth;
@@ -2033,15 +2113,21 @@ static void epic12_scan_vram(INT32 nAction)
 	if (!m_bitmaps16) {ScanVar(m_bitmaps,m_gfx_size*4,"epic12 vram");return;}
 	// Metadata-only callbacks (e.g. libretro achievement RAM discovery)
 	// neither serialize nor restore data. Expose the real allocation.
-	if (!(nAction&ACB_ACCESSMASK)) {ScanVar(m_bitmaps16,m_gfx_size*2,"epic12 vram");return;}
+	if (!(nAction&ACB_ACCESSMASK)) {
+		// Current libretro RAM discovery ignores this named VRAM
+		// area; describe the actual allocation, not a false flat view.
+		const size_t physical=m_packedPitch==0x2000?size_t(m_gfx_size):
+			((size_t(m_gfx_size)+0x1fff)>>13)*m_packedPitch;
+		ScanVar(m_bitmaps16,physical*2,"epic12 vram");return;
+	}
 	UINT32 chunk[8192];
 	for (int at=0;at<m_gfx_size;at+=8192) {
 		const int n=MIN(8192,m_gfx_size-at);
-		if (nAction&ACB_READ) Epic12Packed::ExpandRow(chunk,m_bitmaps16+at,n);
+		if (nAction&ACB_READ) Epic12Packed::ExpandRow(chunk,PackedAt(at),n);
 		BurnArea area={chunk,UINT32(n*4),0,(char*)"epic12 vram"};
 		if (BurnAcb(&area)!=0) return;
 		if (nAction&ACB_WRITE)
-			for(int i=0;i<n;i++)m_bitmaps16[at+i]=Epic12Packed::Pack(chunk[i]);
+			for(int i=0;i<n;i++)PackedAt(at)[i]=Epic12Packed::Pack(chunk[i]);
 	}
 }
 

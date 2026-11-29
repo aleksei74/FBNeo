@@ -121,6 +121,34 @@ static const void FUNCNAME(BLIT_PARAMS)
 		if(dimx<=startx || dimy<=starty)return;
 #if EPIC12_NEON
 		const bool neon=epic12_blend_neon;
+#if BLENDED == 1
+		const unsigned v8sm=_SMODE,v8dm=_DMODE;
+#else
+		const unsigned v8sm=0,v8dm=0;
+#endif
+#if REALLY_SIMPLE == 1
+		const bool v8tint=false;
+#else
+		const bool v8tint=TINT;
+#endif
+		if(m_packedPitch!=0x2000){
+			PackedPaddedDraw<FLIPX,TRANSPARENT>(src_x,src_y,dst_x_start,dst_y_start,
+				startx,starty,dimx,dimy,yf,v8sm,v8dm,s_alpha,d_alpha,
+				tint_clr->r,tint_clr->g,tint_clr->b,v8tint,BLENDED,neon);
+			return;
+		}
+		if(neon && Epic12V8::enabled && Epic12Packed::specialized &&
+			Epic12V8::Eligible(v8sm,v8dm,v8tint,BLENDED,TRANSPARENT,dimx-startx,dimy-starty)){
+			const auto plan=Epic12V8::Prepare(v8sm,v8dm,s_alpha,d_alpha,
+				tint_clr->r,tint_clr->g,tint_clr->b,v8tint,BLENDED);
+			for(y=starty;y<dimy;y++){
+				UINT16 *d=m_bitmaps16+(dst_y_start+y)*0x2000+dst_x_start+startx;
+				const UINT16 *s=m_bitmaps16+((src_y+yf*y)&0x0fff)*0x2000+
+					(FLIPX?src_x-startx:src_x+startx);
+				Epic12V8::Row<FLIPX,TRANSPARENT>(d,s,dimx-startx,plan);
+			}
+			return;
+		}
 		if(neon && Epic12V4::enabled && Epic12Packed::specialized &&
 			Epic12V4::UsePrepared<FLIPX,TRANSPARENT>(dimx-startx,dimy-starty,
 				tint_clr->r,tint_clr->g,tint_clr->b,

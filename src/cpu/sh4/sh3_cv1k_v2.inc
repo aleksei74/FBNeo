@@ -59,7 +59,7 @@ struct Cv1kV2Stats {
 	UINT64 c48DirectDMA,c48DirectPort;
 	UINT64 v4bStatus,v4bBlocks;
 	UINT64 v4c2Adapters,v4c2Direct,v4c2Bytes,v4c2Saved,v4c2Carried,v4c2Fallback;
-	UINT64 v4dLiterals;
+	UINT64 v4dLiterals,v8Pairs,v8Branches;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -116,7 +116,7 @@ static constexpr unsigned Cv1kC4MapSize=8192;
 static Cv1kC4Block *cv1kC4Blocks;
 struct Cv1kV4CProfile {Sh3V2::V4CEdgeProfile live;uint64_t previous[3];};
 static Cv1kV4CProfile *cv1kV4CProfiles;
-static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals;
+static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals,cv1kV8Fusion;
 static unsigned cv1kV4CAdapterBytes;
 // Both emitters allocate non-hot GPRs in ascending guest-register
 // order to w9..w15. The target's list must be a nonempty prefix of
@@ -370,7 +370,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
-	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=false;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -460,6 +460,7 @@ static bool Cv1kV2Enable(){
 	cv1kV4CReuse=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_REUSE"),false);
 	cv1kV4CStitch=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_STITCH"),false);
 	cv1kV4DLiterals=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4D_LITERAL"),false);
+	cv1kV8Fusion=cv1kC48Enabled && cv1kC42Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_FUSION"),false);
 	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
 		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
 	return true;
@@ -952,7 +953,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	// No additional P4 rescue code for CPUs without the explicit board contract.
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
 	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
-	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;
+	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;global.v8Fusion=cv1kV8Fusion;
 	global.v4cReuse=cv1kV4CReuse||cv1kV4CStitch;global.v4cStitch=cv1kV4CStitch;
 	if(cv1kV4CProfiles)for(unsigned i=0;i<3;i++){
 		auto &p=cv1kV4CProfiles[cv1kC4Count*3+i];p={};global.v4cProfile[i]=&p.live;
@@ -1037,6 +1038,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src,src.edge[j],&d);
 	}
 	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;cv1kV2Stats.v4dLiterals+=nLiterals;
+	cv1kV2Stats.v8Pairs+=global.v8Pairs;cv1kV2Stats.v8Branches+=global.v8Branches;
 	if(cv1kV4BStatus)for(unsigned i=0;i<body;i++)if(Sh3V2::V4BStatus(code[i])){
 		++cv1kV2Stats.v4bBlocks;break;
 	}

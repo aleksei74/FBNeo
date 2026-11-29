@@ -4669,6 +4669,8 @@ void Sh3Cv1kV2Report()
 			(unsigned long long)s.v4c2Adapters,(unsigned long long)s.v4c2Direct,(unsigned long long)s.v4c2Bytes,
 			(unsigned long long)s.v4c2Saved,(unsigned long long)s.v4c2Carried,(unsigned long long)s.v4c2Fallback);
 		if(cv1kV4DLiterals)bprintf(PRINT_UI,_T("CV1K V4D literals: compiled %llu\n"),(unsigned long long)s.v4dLiterals);
+		if(cv1kV8Fusion)bprintf(PRINT_UI,_T("CV1K V8 fusion: pairs %llu compare branches %llu\n"),
+			(unsigned long long)s.v8Pairs,(unsigned long long)s.v8Branches);
 	}
 	if(cv1kC41Pages){
 		bprintf(PRINT_UI,_T("CV1K C41 directory: pages %u/%u slots %u/%u negative %llu pagefull %llu dirfull %llu deferred %llu\n"),
@@ -4896,6 +4898,7 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kV4CReuse?_T("enabled"):_T("disabled"),cv1kV4CProfiles?_T("enabled"):_T("disabled"));
 	if(cv1kV4CStitch)bprintf(PRINT_UI,_T("CV1000 SH3 V4C2: static edge stitching and deferred GPR writeback enabled\n"));
 	if(cv1kV4DLiterals)bprintf(PRINT_UI,_T("CV1000 SH3 V4D: trusted live PC-relative loads enabled\n"));
+	if(cv1kV8Fusion)bprintf(PRINT_UI,_T("CV1000 SH3 V8: pure pair and compare-branch fusion enabled\n"));
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
 	if(cv1kC47Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.7: shared guard exits %s, pure I/O %s, scratch %s, sampled I/O %s\n"),

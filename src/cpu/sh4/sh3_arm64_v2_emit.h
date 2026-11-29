@@ -193,6 +193,8 @@ struct GlobalBuild {
 	uint32_t *v4cReuseEntry;
 	V4CEdgeProfile *v4cProfile[3];
 	const uint8_t *v4dLiteral[64];
+	bool v8Fusion;
+	unsigned v8Pairs,v8Branches;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardSR,GuardKinds};
@@ -362,11 +364,11 @@ class CompactEmitter {
 		}
 		return false;
 	}
-	uint32_t *EmitTerminal(uint16_t op,const uint16_t *ops,unsigned body,unsigned count){
+	uint32_t *EmitTerminal(uint16_t op,const uint16_t *ops,unsigned body,unsigned count,int knownT=-1){
 		uint32_t *notTaken=NULL;
 		if(Conditional(op)){
 			sr_=true;
-			*p_++=0x720000bfu; // tst w5,#1
+			if(knownT<0)*p_++=0x720000bfu; // tst w5,#1
 			notTaken=p_++;
 		}
 		const bool relative=global_ && global_->c44 && RelativeBranch(op);
@@ -917,8 +919,17 @@ public:
 		*p_++=0x710003bfu|(worst<<10); // cmp w29,#maxCost
 		uint32_t *budget=p_++;
 		if(!global || !global->v4cReuse)loadBindings();
-		for(unsigned i=0;i<body;i++)if(!Emit(ops[i],i))return false;
-		uint32_t *notTaken=terminal?EmitTerminal(ops[body],ops,body,count):NULL;
+		const bool fusion=global && global->v8Fusion;
+		for(unsigned i=0;i<body;i++){
+			if(fusion && i+1<body && EmitV8Pair(ops[i],ops[i+1])){
+				++global->v8Pairs;++i;continue;
+			}
+			if(!Emit(ops[i],i))return false;
+		}
+		const int knownT=fusion && terminal && body && Conditional(ops[body])?
+			V8CompareCondition(ops[body-1]):-1;
+		if(knownT>=0)++global->v8Branches;
+		uint32_t *notTaken=terminal?EmitTerminal(ops[body],ops,body,count,knownT):NULL;
 		if(failed_)return false;
 		if(global)global->v4cDirtyMask=dirty_&~ResidentHotMask;
 		// In stitch mode static edges own writeback. Dynamic transfers
@@ -962,7 +973,7 @@ public:
 				edge(target);
 			}
 			if(notTaken){
-				BC(notTaken,p_,(op&0x0200)?1:0);
+				BC(notTaken,p_,knownT>=0?unsigned(knownT^((op&0x0200)?0:1)):((op&0x0200)?1:0));
 				if(!global || !global->v4cStitch)flush();
 				debit(body+1,body+1+prefix[body],true);Imm32(1,next);edge(next);
 			}
@@ -1091,6 +1102,64 @@ public:
 		return !failed_;
 	}
 private:
+	// Only compare encodings whose emitted CMP/TST sets NZCV and whose
+	// following CSET/BFI materialization of guest T does not alter it.
+	// T is still architecturally committed, including both branch exits.
+	static int V8CompareCondition(uint16_t op){
+		if((op&0xf00f)==0x2008 || (op>>8)==0xc8 || (op>>8)==0x88)return 0;
+		if((op>>12)==3)switch(op&15){
+			case 0:return 0;case 2:return 2;case 3:return 10;
+			case 6:return 8;case 7:return 12;
+		}
+		if((op&0xf0ff)==0x4011)return 10;
+		if((op&0xf0ff)==0x4015)return 12;
+		return -1;
+	}
+	static unsigned V8Shift(uint16_t op){
+		if((op>>12)!=4)return 0;
+		switch(op&255){
+			case 8:case 9:return 2;
+			case 0x18:case 0x19:return 8;
+			case 0x28:case 0x29:return 16;
+		}
+		return 0;
+	}
+	// Pure, callback-free adjacent operations only. No memory, status,
+	// timer, branch or delay-slot fusion. Budget and prefix accounting
+	// continue to count BOTH original guest instructions.
+	bool EmitV8Pair(uint16_t a,uint16_t b){
+		const unsigned n=(a>>8)&15,m=(a>>4)&15,bn=(b>>8)&15,bm=(b>>4)&15;
+		const bool mov=(a&0xf00f)==0x6003;
+		const bool add=(a>>12)==7,add2=(b>>12)==7;
+		const unsigned shift=V8Shift(a),shift2=V8Shift(b);
+		if(n==bn && add2 && (mov||add)){
+			const int imm=int8_t(b)+(add?int(int8_t(a)):0);
+			const unsigned src=R(mov?m:n),dst=W(n);
+			*p_++=(imm<0?0x51000000u:0x11000000u)|
+				(unsigned(imm<0?-imm:imm)<<10)|(src<<5)|dst;
+			return true;
+		}
+		if(mov && n==bn && bm==n && (b>>12)==6 && (b&15)>=12){
+			const unsigned src=R(m),dst=W(n),f=b&15;
+			*p_++=(f>=14?0x13000000u:0x53000000u)|((f&1?15u:7u)<<10)|(src<<5)|dst;
+			return true;
+		}
+		if(n==bn && shift2 && (mov||(shift && ((a^b)&1)==0))){
+			const unsigned src=R(mov?m:n),dst=W(n),s=shift+shift2;
+			if(s>=32)*p_++=Mov(dst,31);
+			else *p_++=0x53000000u|((b&1?s:32-s)<<16)|((b&1?31:31-s)<<10)|(src<<5)|dst;
+			return true;
+		}
+		if((a&0xf00f)==0x0007 && (b&0xf0ff)==0x001a){
+			// MUL.L -> STS MACL,Rd. MACL remains live and observable;
+			// avoid a scratch-register store followed by a reload.
+			const unsigned src=R(n),other=R(m),dst=W(bn);
+			*p_++=0x1b007c00u|(other<<16)|(src<<5)|dst;
+			*p_++=0xb90102c0u|dst;
+			return true;
+		}
+		return false;
+	}
 	bool Emit(uint16_t op,unsigned done){
 		const unsigned top=op>>12,n=(op>>8)&15,m=(op>>4)&15,f=op&15,imm=op&255;
 		unsigned a,b,d;uint32_t base=0;unsigned cond=0;bool test=false;
