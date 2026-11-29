@@ -41,6 +41,8 @@ void Sh3SetCv1kNative(INT32 enable);
 void Sh3SetCv1kTrackedIO();
 void Sh3SetCv1kCacheRAM(UINT8 *ram,UINT32 size);
 void Sh3SetCv1kReadyRead(const INT32 *busy,pSh3ReadLongHandler handler);
+// Board certifies this exact WritePort callback is a no-op for J.
+void Sh3SetCv1kInternalIO(pSh3WriteLongHandler noOpJ);
 void Sh3SetCv1kFastMemory(UINT8 *ram,UINT32 ramSize,UINT8 *rom);
 void Sh3Cv1kOpStatsFrame();
 void Sh3Cv1kV2Report();

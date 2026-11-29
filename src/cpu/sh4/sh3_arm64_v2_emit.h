@@ -175,7 +175,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch,c48DMA,c48Port,c48InlineIdle;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -206,8 +206,8 @@ class CompactEmitter {
 		*p_++=0xf9400000u|((off/8)<<10)|(base<<5)|d;
 	}
 	struct Fixup {uint32_t *at;uint8_t cond,done,kind;};
-	Fixup fix_[CompactMaxOps*7];
-	struct IdleFixup {uint32_t *at,*resume;uint8_t done;};
+	Fixup fix_[CompactMaxOps*8];
+	struct IdleFixup {uint32_t *at,*resume;uint8_t done,mode;};
 	IdleFixup idle_[CompactMaxOps];
 	struct P4Fixup {uint32_t *at,*resume;uint8_t done,size;};
 	P4Fixup p4_[CompactMaxOps];
@@ -286,12 +286,13 @@ class CompactEmitter {
 		if(mapBase==31){LdrX(17,MemBase(),8*map);mapBase=17;}
 		*p_++=0xf8687800u|(mapBase<<5)|17; // ldr x17,[xMap,x8,lsl #3]
 		*p_++=0xf100223fu; // handler < 8
-		if(extended_ && !store && size==2){
-			// Direct mapped long reads fall through. The unusual
-			// handler page enters an out-of-line rescue after RET.
+		if((extended_ && !store && size==2) ||
+			(global_ && global_->c48Port && store && !size)){
+			// Only long reads and explicitly registered internal byte
+			// stores can take the out-of-line handler rescue.
 			if(idleCount_>=CompactMaxOps){failed_=true;return;}
 			uint32_t *at=p_++;*at=0;
-			idle_[idleCount_++]={at,p_,uint8_t(done)};
+			idle_[idleCount_++]={at,p_,uint8_t(done),uint8_t(store?4:2)};
 		}else Guard(3,done,GuardHandler);
 		if(scratch)scratch->resume=p_;
 		*p_++=0x12003ce7u; // page offset
@@ -910,13 +911,28 @@ public:
 		for(unsigned i=0;i<idleCount_;i++){
 			const auto &r=idle_[i];
 			BC(r.at,p_,3);
-			if(global && global->c47IO){ioCall(2,r.done,GuardHandler,r.resume);continue;}
-			*p_++=0x7130011fu;Guard(1,r.done,GuardHandler);
-			LdrX(17,MemBase(),48);
-			*p_++=0xf100023fu;Guard(0,r.done,GuardHandler);
-			LdrW(8,MemBase(),56);
-			*p_++=0x6b0800ffu;Guard(0,r.done,GuardHandler);
-			uint32_t *jump=p_++;B(jump,r.resume);
+			if(r.mode==4){ioCall(4,r.done,GuardHandler,r.resume);continue;}
+			auto idleRead=[&](){
+				LdrX(17,MemBase(),48);
+				*p_++=0xf100023fu;Guard(0,r.done,GuardHandler);
+				LdrW(8,MemBase(),56);
+				*p_++=0x6b0800ffu;Guard(0,r.done,GuardHandler);
+				uint32_t *jump=p_++;B(jump,r.resume);
+			};
+			if(global && global->c48InlineIdle){
+				// Restore the high-traffic C46 inline idle-page rescue.
+				// The per-entry pointer proves handler identity/backing.
+				*p_++=0x7130011fu;uint32_t *notIdle=p_++;
+				idleRead();BC(notIdle,p_,1);
+			}
+			if(global && (global->c47IO || global->c48DMA)){
+				ioCall(2,r.done,GuardHandler,r.resume);continue;
+			}
+			if(global && global->c48InlineIdle)Guard(14,r.done,GuardHandler);
+			else{
+				*p_++=0x7130011fu;Guard(1,r.done,GuardHandler);
+				idleRead();
+			}
 		}
 		// Only a store into an occupied cell takes this cold path.
 		// Preserve guest address w16, aligned offset w7 and host base

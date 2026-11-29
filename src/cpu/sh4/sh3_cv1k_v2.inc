@@ -56,6 +56,7 @@ struct Cv1kV2Stats {
 	UINT64 c45RamBlocks,c45RomBlocks,c45CmpAllowed,c45CmpProtected,c45BranchAllowed,c45BranchProtected;
 	UINT64 c46Guard[Sh3V2::GuardKinds],c46PreciseStores;
 	UINT64 c47DirectIO,c47DirectScratch,c47DirectIdle,c47Samples,c47Region[33];
+	UINT64 c48DirectDMA,c48DirectPort;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -131,7 +132,7 @@ static Cv1kC41Page **cv1kC41Pages;
 static Cv1kV2Slot *cv1kC41Slots;
 static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
 static unsigned cv1kC41FreeCount,cv1kC41PageCount;
-static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused,cv1kC44Enabled,cv1kC44Early,cv1kC45Enabled,cv1kC45Kernel,cv1kC46Enabled,cv1kC47Enabled,cv1kC47Compact,cv1kC47IO,cv1kC47Scratch,cv1kC47Profile;
+static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused,cv1kC44Enabled,cv1kC44Early,cv1kC45Enabled,cv1kC45Kernel,cv1kC46Enabled,cv1kC47Enabled,cv1kC47Compact,cv1kC47IO,cv1kC47Scratch,cv1kC47Profile,cv1kC48Enabled,cv1kC48DMA,cv1kC48Port,cv1kC48InlineIdle;
 struct Cv1kC47HotIO {UINT32 pc,address;UINT16 op,slot;UINT64 count,error;};
 static constexpr unsigned Cv1kC47HotSize=64;
 static Cv1kC47HotIO cv1kC47Hot[Cv1kC47HotSize];
@@ -351,7 +352,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
-	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=false;Cv1kC43ResetPolicy();
+	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=false;Cv1kC43ResetPolicy();
 	memset(cv1kC47Hot,0,sizeof(cv1kC47Hot));
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
@@ -430,6 +431,10 @@ static bool Cv1kV2Enable(){
 	cv1kC47IO=cv1kC47Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_PURE_IO"),true);
 	cv1kC47Scratch=cv1kC47Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_SCRATCH"),true);
 	cv1kC47Profile=cv1kC47Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_IO_PROFILE"),true);
+	cv1kC48Enabled=cv1kC47Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C48"),true);
+	cv1kC48DMA=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_CHCR0"),true);
+	cv1kC48Port=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_PJDR"),true);
+	cv1kC48InlineIdle=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_INLINE_IDLE"),true);
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -810,6 +815,8 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	global.c47=cv1kC47Enabled;global.c47Compact=cv1kC47Compact;global.c47IO=cv1kC47IO;
 	// No additional P4 rescue code for CPUs without the explicit board contract.
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
+	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
+	global.c48InlineIdle=cv1kC48InlineIdle;
 	if(cv1kC42Enabled && !terminal){
 		// Classify the actual reason the emitter could not extend.
 		global.sequentialReason=body==available?12:
@@ -1453,8 +1460,13 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			c.guardAddress=0;
 			c.scratch=cv1kC47Scratch&&!cv1kV2ScratchWatched?(const UINT8*)cv1kV2ScratchRam:NULL;
 			c.blitterBusy=cv1kC47IO?cv1kC47Busy:NULL;
-			c.ioHelper=(const void*)&fbneo_sh3_c47_io;
+			c.ioHelper=cv1kC48Enabled?(const void*)&fbneo_sh3_c48_io:(const void*)&fbneo_sh3_c47_io;
 			c.directIO=c.directScratch=c.directIdle=0;
+			if(cv1kC48Enabled){
+				c.dmaChcr0=cv1kC48DMA?cv1kC48Chcr0:NULL;
+				c.portJ=cv1kC48Port?cv1kC48PortJ:NULL;
+				c.directDMA=c.directPort=0;
+			}
 		}
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
@@ -1463,6 +1475,10 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			cv1kV2Stats.c47DirectIO+=c.directIO;
 			cv1kV2Stats.c47DirectScratch+=c.directScratch;
 			cv1kV2Stats.c47DirectIdle+=c.directIdle;
+			if(cv1kC48Enabled){
+				cv1kV2Stats.c48DirectDMA+=c.directDMA;
+				cv1kV2Stats.c48DirectPort+=c.directPort;
+			}
 		}
 		++groups;++cv1kV2Stats.globalGroups;cv1kV2Stats.globalBlocks+=c.blocks;cv1kV2Stats.globalOps+=c.ops;
 		if(c.ops){

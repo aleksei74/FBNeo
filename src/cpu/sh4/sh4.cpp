@@ -1137,6 +1137,30 @@ void Sh3SetCv1kTrackedIO(){
 #endif
 }
 
+void Sh3SetCv1kInternalIO(pSh3WriteLongHandler noOpJ)
+{
+#if SH3_NATIVE_V2
+	cv1kC48Chcr0=NULL;cv1kC48PortJ=NULL;
+	const unsigned id=SH3_MAXHANDLER-1;
+	static_assert(SH3_CHCR0_ADDR==0x2c/4 && PJDR_PKDR==0x130/4,"C48 internal register ABI");
+	if(SH3_WAIT_STATE_ACTIVE)return;
+	if(ReadLong[id]==Sh3LowerReadLong && (uintptr_t)MemMapRL[0x400]==id)
+		cv1kC48Chcr0=&m_SH4_CHCR0;
+	if(!noOpJ || WritePort!=noOpJ || WriteByte[id]!=Sh3LowerWriteByte ||
+		(uintptr_t)MemMapW[0x400]!=id || !(cv1kV2TrackedHandlers&(1u<<id)))return;
+	// Internal register shadow is not guest code. Do not assume this
+	// if a caller has deliberately installed an overlapping fetch map.
+	UINT32 *p=&m_sh3internal_lower[PJDR_PKDR];
+	for(unsigned page=0;page<Cv1kV2WatchMapSize;page++){
+		const uintptr_t f=(uintptr_t)MemMapF[page];
+		if(f>=SH3_MAXHANDLER && Cv1kV2RangesOverlap(f,SH3_PAGE_SIZE,(uintptr_t)p,sizeof(*p)))return;
+	}
+	cv1kC48PortJ=p;
+#else
+	(void)noOpJ;
+#endif
+}
+
 void Sh3Open(const INT32 i)
 {
 	if (i != 0) bprintf(0, _T("Sh3Open(%d): only supports single cpu, currently.\n"));
@@ -4698,6 +4722,8 @@ void Sh3Cv1kV2Report()
 		(unsigned long long)s.c46Guard[Sh3V2::GuardAlign],(unsigned long long)s.c46Guard[Sh3V2::GuardHandler],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardWatch],(unsigned long long)s.c46Guard[Sh3V2::GuardDT],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardOdd],(unsigned long long)s.c46PreciseStores);
+	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1K C48 internal: dma %llu portj %llu inline_idle %u\n"),
+		(unsigned long long)s.c48DirectDMA,(unsigned long long)s.c48DirectPort,unsigned(cv1kC48InlineIdle));
 	if(cv1kC47Enabled){
 		bprintf(PRINT_UI,_T("CV1K C47 io: direct %llu scratch %llu idle %llu samples %llu\n"),
 			(unsigned long long)s.c47DirectIO,(unsigned long long)s.c47DirectScratch,
@@ -4833,7 +4859,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?(cv1kC45Enabled?(cv1kC46Enabled?(cv1kC47Enabled?_T("enabled (stage C-4.7, compact guards and safe I/O)"):_T("enabled (stage C-4.6, exact store guards and profiling)")):_T("enabled (stage C-4.5, coherent code fences and kernel classification)")):_T("enabled (stage C-4.4, relative branches and early guard)")):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?(cv1kC45Enabled?(cv1kC46Enabled?(cv1kC47Enabled?(cv1kC48Enabled?_T("enabled (stage C-4.8, live internal I/O and inline idle reads)"):_T("enabled (stage C-4.7, compact guards and safe I/O)")):_T("enabled (stage C-4.6, exact store guards and profiling)")):_T("enabled (stage C-4.5, coherent code fences and kernel classification)")):_T("enabled (stage C-4.4, relative branches and early guard)")):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
@@ -4858,6 +4884,8 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
 	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
+	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
+		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
 	if(cv1kC47Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.7: shared guard exits %s, pure I/O %s, scratch %s, sampled I/O %s\n"),
 		cv1kC47Compact?_T("enabled"):_T("disabled"),cv1kC47IO?_T("enabled"):_T("disabled"),
 		cv1kC47Scratch?_T("enabled"):_T("disabled"),cv1kC47Profile?_T("enabled"):_T("disabled"));

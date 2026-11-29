@@ -66,6 +66,10 @@ static bool cv1kV2ScratchWatched;
 // Explicit CV1000 driver contract: main handler 0 has a pure
 // not-busy EPIC12 status read and two constant long registers.
 static const INT32 *cv1kC47Busy;
+// C48: explicitly registered CPU-owned internal state. Revoked by
+// any mapping/handler change. Never redirect writes to live DMA regs.
+static const UINT32 *cv1kC48Chcr0;
+static UINT32 *cv1kC48PortJ;
 static bool cv1kV2VerifyAlways;
 // C45: exact physical backing snapshots at the existing synchronous
 // frame fence. Sparse, allocated only for registered full-size pages.
@@ -145,7 +149,7 @@ static void Cv1kV2BindWritePage(unsigned id){
 	}
 }
 static void Cv1kV2RevokeTrust(){
-	cv1kC47Busy=NULL;
+	cv1kC47Busy=NULL;cv1kC48Chcr0=NULL;cv1kC48PortJ=NULL;
 	if(cv1kV2TrustedRam || cv1kV2TrustedRom || cv1kV2ScratchRam)++cv1kV2MapVersion;
 	cv1kV2TrustedRam=cv1kV2TrustedRom=NULL;cv1kV2TrustedRamSize=0;
 	cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
@@ -223,7 +227,7 @@ static void Cv1kV2WatchReset(){
 	Cv1kC45ClearShadow();cv1kC45Ram=cv1kC45Rom=false;
 	cv1kC45Scans=cv1kC45CellsScanned=cv1kC45CellsChanged=cv1kC45RomCells=cv1kC45RamCells=0;
 	delete[] cv1kV2WatchStorage;cv1kV2WatchStorage=cv1kV2WriteWatch=NULL;
-	cv1kC43FineWatch=cv1kC46ExactWatch=cv1kC46PageHash=false;cv1kC47Busy=NULL;Cv1kC43ClearCells();
+	cv1kC43FineWatch=cv1kC46ExactWatch=cv1kC46PageHash=false;cv1kC47Busy=NULL;cv1kC48Chcr0=NULL;cv1kC48PortJ=NULL;Cv1kC43ClearCells();
 	cv1kV2WatchCount=0;cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
 	memset(cv1kV2Generations,0,sizeof(cv1kV2Generations));
 	++cv1kV2MapVersion;++cv1kV2SliceEpoch;cv1kV2VerifyAlways=true;

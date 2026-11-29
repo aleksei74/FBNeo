@@ -137,7 +137,9 @@ static void CompactSize(){
 	Check(bytes[1]<bytes[0],"shared tail is smaller");
 	printf("C47 20-op memory fixture code bytes %u/%u PASS\n",bytes[0],bytes[1]);
 }
+#ifndef SH3_V2_C48_TEST
 int main(){
+	setenv("FBNEO_CV1K_V2_C48","0",1);
 	setvbuf(stdout,NULL,_IOLBF,0);
 	IORead();for(unsigned size=0;size<3;size++)Scratch(size);ScratchAlias();
 	puts("C47 scratch byte/word/long, bounds, alignment and watched alias PASS");
@@ -159,3 +161,5 @@ int main(){
 	puts("C47 all targeted and previous differential tests PASS");
 	return 0;
 }
+
+#endif

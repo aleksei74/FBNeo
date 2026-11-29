@@ -22,13 +22,16 @@ struct ResidentContext {
 	const int32_t *blitterBusy;
 	const void *ioHelper;
 	uint64_t savedLink;
-	uint32_t directIO,directScratch,directIdle;
+	uint32_t directIO,directScratch,directIdle,directDMA;
+	const uint32_t *dmaChcr0;
+	uint32_t *portJ;
+	uint32_t directPort,dmaSwapped;
 
 };
 static_assert(offsetof(ResidentContext,remaining)==80 &&
 	offsetof(ResidentContext,ras)==96 && offsetof(ResidentContext,dynamicSite)==224 &&
 	offsetof(ResidentContext,token)==232 && offsetof(ResidentContext,dynamicMap)==240 &&
-	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272 && offsetof(ResidentContext,fineWatch)==280 && offsetof(ResidentContext,frameToken)==288 && offsetof(ResidentContext,exactWatch)==296 && offsetof(ResidentContext,preciseStores)==304 && offsetof(ResidentContext,guardAddress)==308 && offsetof(ResidentContext,scratch)==312 && offsetof(ResidentContext,blitterBusy)==320 && offsetof(ResidentContext,ioHelper)==328 && offsetof(ResidentContext,savedLink)==336 && offsetof(ResidentContext,directIO)==344 && offsetof(ResidentContext,directScratch)==348 && offsetof(ResidentContext,directIdle)==352,
+	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272 && offsetof(ResidentContext,fineWatch)==280 && offsetof(ResidentContext,frameToken)==288 && offsetof(ResidentContext,exactWatch)==296 && offsetof(ResidentContext,preciseStores)==304 && offsetof(ResidentContext,guardAddress)==308 && offsetof(ResidentContext,scratch)==312 && offsetof(ResidentContext,blitterBusy)==320 && offsetof(ResidentContext,ioHelper)==328 && offsetof(ResidentContext,savedLink)==336 && offsetof(ResidentContext,directIO)==344 && offsetof(ResidentContext,directScratch)==348 && offsetof(ResidentContext,directIdle)==352 && offsetof(ResidentContext,directDMA)==356 && offsetof(ResidentContext,dmaChcr0)==360 && offsetof(ResidentContext,portJ)==368 && offsetof(ResidentContext,directPort)==376 && offsetof(ResidentContext,dmaSwapped)==380,
 	"resident context ABI");
 }
 extern "C" void fbneo_sh3_v3_enter(const void *,uint32_t *,uint32_t *,
@@ -196,6 +199,66 @@ ret
 .Lc47_readyword: .word 0x00100000
 .Lc47_allones: .word 0xffffffff
 .size fbneo_sh3_c47_io,.-fbneo_sh3_c47_io
+.popsection
+)ASM");
+
+// C48 extends the same cold resolver ABI. The DMA register is in
+// host-native order, so copy its CURRENT value into a word-swapped
+// context scratch word and rejoin the original long load. PJDR uses
+// the ordinary byte store, including its exact byte lane and all
+// post/preincrement effects. No helper may change emulated time.
+extern "C" void fbneo_sh3_c48_io();
+asm(R"ASM(
+.pushsection .text.fbneo_sh3_c48_io,"ax",%progbits
+.p2align 4
+.global fbneo_sh3_c48_io
+.hidden fbneo_sh3_c48_io
+.type fbneo_sh3_c48_io,%function
+fbneo_sh3_c48_io:
+.inst 0xd503245f
+tbnz w8,#3,.Lc48_old
+tbnz w8,#2,.Lc48_port
+cmp x17,#7
+b.ne .Lc48_old
+mov w6,#0x04000000
+add w6,w6,#0x2c
+cmp w7,w6
+b.ne .Lc48_fail
+ldr x17,[x22,#360]
+cbz x17,.Lc48_fail
+ldr w6,[x17]
+ror w6,w6,#16
+str w6,[x22,#380]
+add x17,x22,#380
+mov w7,#0
+ldr w6,[x22,#356]
+add w6,w6,#1
+str w6,[x22,#356]
+ret
+.Lc48_port:
+cmp x17,#7
+b.ne .Lc48_fail
+mov w6,#0x04000000
+add w6,w6,#0x130
+cmp w7,w6
+b.ne .Lc48_fail
+ldr x17,[x22,#368]
+cbz x17,.Lc48_fail
+// PJDR is the high byte of a host UINT32. The normal byte-lane
+// XOR below the resume point adds 1 to offset zero, selecting +3.
+add x17,x17,#2
+mov w7,#0
+mov w8,#8192
+ldr w6,[x22,#376]
+add w6,w6,#1
+str w6,[x22,#376]
+ret
+.Lc48_old:
+b fbneo_sh3_c47_io
+.Lc48_fail:
+mov x17,xzr
+ret
+.size fbneo_sh3_c48_io,.-fbneo_sh3_c48_io
 .popsection
 )ASM");
 #endif

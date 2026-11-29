@@ -831,6 +831,9 @@ static INT32 DrvInit()
 	ymz770_set_buffered(Sh3TotalCycles, SH3_CLOCK);
 	DrvDoReset();
 	Sh3SetCv1kReadyRead(epic12_direct_busy_state(),main_read_long);
+	// main_write_port explicitly ignores port J. Preserve the internal
+	// PJDR shadow write while avoiding that exact no-op callback.
+	Sh3SetCv1kInternalIO(main_write_port);
 
 	return 0;
 }
