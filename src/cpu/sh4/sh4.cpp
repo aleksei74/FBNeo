@@ -4671,6 +4671,9 @@ void Sh3Cv1kV2Report()
 		if(cv1kV4DLiterals)bprintf(PRINT_UI,_T("CV1K V4D literals: compiled %llu\n"),(unsigned long long)s.v4dLiterals);
 		if(cv1kV8Fusion)bprintf(PRINT_UI,_T("CV1K V8 fusion: pairs %llu compare branches %llu\n"),
 			(unsigned long long)s.v8Pairs,(unsigned long long)s.v8Branches);
+		if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1K V9 literal: built %llu calls %llu rounds %llu ops %llu rejected %llu\n"),
+			(unsigned long long)s.v9Built,(unsigned long long)s.v9Calls,(unsigned long long)s.v9Rounds,
+			(unsigned long long)s.v9Ops,(unsigned long long)s.v9Rejects);
 	}
 	if(cv1kC41Pages){
 		bprintf(PRINT_UI,_T("CV1K C41 directory: pages %u/%u slots %u/%u negative %llu pagefull %llu dirfull %llu deferred %llu\n"),
@@ -4899,6 +4902,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(cv1kV4CStitch)bprintf(PRINT_UI,_T("CV1000 SH3 V4C2: static edge stitching and deferred GPR writeback enabled\n"));
 	if(cv1kV4DLiterals)bprintf(PRINT_UI,_T("CV1000 SH3 V4D: trusted live PC-relative loads enabled\n"));
 	if(cv1kV8Fusion)bprintf(PRINT_UI,_T("CV1000 SH3 V8: pure pair and compare-branch fusion enabled\n"));
+
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
 	if(cv1kC47Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.7: shared guard exits %s, pure I/O %s, scratch %s, sampled I/O %s\n"),
@@ -4926,6 +4930,12 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kDataLoopsEnabled?_T("enabled"):_T("disabled"));
 	const char *dataFull=getenv("FBNEO_CV1K_DATA_FULL");
 	cv1kDataFullEnabled=cv1kDataLoopsEnabled && Cv1kPerformanceOption(dataFull);
+#if SH3_NATIVE_V2
+	cv1kV9Literal=cv1kC48Enabled && cv1kC45Enabled && cv1kDataFullEnabled &&
+		!cv1kV4CReuse && !cv1kV4CStitch &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V9_LITERAL"),false);
+	if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1000 SH3 V9: resident literal decompressor enabled\n"));
+#endif
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 full literal kernel: %s\n"),
 		cv1kDataFullEnabled?_T("enabled"):_T("disabled"));
 	const char *poll=getenv("FBNEO_CV1K_POLL");
@@ -5368,6 +5378,13 @@ data_head:
 	m_pc=pc+pure*2;m_ppc=m_pc;
 	m_sh4_icount=remaining-pure;sh3_total_cycles+=pure;
 	++cv1kDataFullStats.headProbes;
+#if SH3_NATIVE_V2
+	// The already learned live head may be promoted even when the
+	// interpreter's full kernel consumes all its usual entry samples.
+	// Respect the normal per-slice bounded admission policy.
+	if(NativeV2 && cv1kV9Literal && cv1kC4EagerBudget &&
+		!Cv1kV2FindRaw(m_pc) && Cv1kV2Allowed())Cv1kC4Eager(m_pc);
+#endif
 	if(!Cv1kTryDataLoop(1)){
 		m_pc+=2;m_ppc=m_pc;CMPPZ(opcode);EAT(1);
 	}
