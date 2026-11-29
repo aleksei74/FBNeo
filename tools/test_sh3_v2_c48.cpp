@@ -181,7 +181,7 @@ static IOResult48 Loop48(unsigned mode,bool enabled){
 	r.chcr=m_SH4_CHCR0;r.port=m_sh3internal_lower[PJDR_PKDR];r.guards=cv1kV2Stats.globalGuard;r.groups=cv1kV2Stats.globalGroups;
 	r.dma=cv1kV2Stats.c48DirectDMA;r.writes=cv1kV2Stats.c48DirectPort;return r;
 }
-int main(){
+static int RunC48Tests(){
 	setvbuf(stdout,NULL,_IOLBF,0);
 	DMARead();PortWrite();OtherWidthsAndAlias();AddressForms();InlineIdle();
 	const auto a=Loop48(0,false),b=Loop48(4,false),c=Loop48(4,true);
@@ -206,3 +206,10 @@ int main(){
 	puts("C48 all real-handler and previous differential tests PASS");
 	return 0;
 }
+
+#ifndef SH3_V4B_TEST
+int main(){
+	setenv("FBNEO_CV1K_V4B_SR","0",1);
+	return RunC48Tests();
+}
+#endif

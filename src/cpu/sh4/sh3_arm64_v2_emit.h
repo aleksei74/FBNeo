@@ -152,8 +152,14 @@ inline bool Tier3Candidate(uint16_t op){
 		key==0x0012||key==0x401e||key==0x0002||
 		op==0x0019||op==0x0028||(op>>8)==0xcb;
 }
-inline bool GlobalCandidate(uint16_t op,bool c42=false){
-	return ExtendedCandidate(op)||Tier2Candidate(op)||(c42&&Tier3Candidate(op));
+// V4B: an SR write can stay in a native region only when the
+// authoritative recompute would early-return and the bank is stable.
+// Never admit this operation in a delayed slot.
+static constexpr uint32_t V4BSRMask=0x700083f3u;
+inline bool V4BStatus(uint16_t op){return (op&0xf0ff)==0x400e;}
+inline bool GlobalCandidate(uint16_t op,bool c42=false,bool v4b=false){
+	return ExtendedCandidate(op)||Tier2Candidate(op)||(c42&&Tier3Candidate(op))||
+		(v4b&&V4BStatus(op));
 }
 inline unsigned GlobalExtra(uint16_t op,bool c42=false){
 	const unsigned k=op&0xf00f;
@@ -175,11 +181,11 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch,c48DMA,c48Port,c48InlineIdle;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch,c48DMA,c48Port,c48InlineIdle,v4bSR;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
-enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardKinds};
+enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardSR,GuardKinds};
 
 // Fixed bindings allow a single union-of-writes epilogue, even when a
 // guard exits before an instruction that would otherwise overwrite a
@@ -731,7 +737,7 @@ public:
 			if(terminal && i==body){
 				if(GlobalDynamic(ops[i],relative) && ops[i]!=0x000b)used_|=1u<<((ops[i]>>8)&15);
 			}else{
-				if(!(global?GlobalCandidate(ops[i],global->c42):ExtendedCandidate(ops[i])))return false;
+				if(!(global?GlobalCandidate(ops[i],global->c42,global->v4bSR):ExtendedCandidate(ops[i])))return false;
 				used_|=Footprint(ops[i]);
 			}
 		}
@@ -1012,6 +1018,28 @@ private:
 	bool Emit(uint16_t op,unsigned done){
 		const unsigned top=op>>12,n=(op>>8)&15,m=(op>>4)&15,f=op&15,imm=op&255;
 		unsigned a,b,d;uint32_t base=0;unsigned cond=0;bool test=false;
+		if(global_ && global_->v4bSR && V4BStatus(op)){
+			const unsigned src=R(n);
+			// Bank switches have observable R0..R7 effects; fail before
+			// committing any part of LDC. The interpreter does the swap.
+			*p_++=0x4a0000a6u|(src<<16); // eor w6,w5,wRn
+			*p_++=0x720300dfu;Guard(1,done,GuardSR); // tst w6,#RB
+			LdrW(7,MemBase(),384);
+			*p_++=0x710000ffu;uint32_t *empty=p_++; // no IRQ pending
+			// If requests are present, accept ONLY the other exact
+			// early-return condition of sh4_exception_recompute:
+			// new BL set and no NMI. Do not trust an old m_test_irq
+			// with a possibly changed IPR/priority.
+			*p_++=0x7204001fu|(src<<5);Guard(0,done,GuardSR);
+			*p_++=0x710004ffu;Guard(1,done,GuardSR);
+			BC(empty,p_,0);
+			Imm32(7,V4BSRMask);
+			*p_++=0x0a070005u|(src<<5); // and w5,wRn,w7
+			SR();
+			LdrW(6,MemBase(),388);
+			*p_++=0x110004c6u;*p_++=0xb90186c6u;
+			return true;
+		}
 		if(global_ && global_->c42 && Tier3Candidate(op))return EmitTier3(op);
 		if(global_ && Tier2Candidate(op))return EmitTier2(op,done);
 		if(extended_ && (PcRelative(op)||IsDT(op)))return EmitExtended(op,done);

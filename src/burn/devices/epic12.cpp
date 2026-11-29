@@ -433,7 +433,9 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	const char *packed=getenv("FBNEO_CV1K_VRAM16");
 	const char *special=getenv("FBNEO_CV1K_PACKED_FAST");
 	Epic12Packed::specialized=!special || strcmp(special,"0")!=0;
-	Epic12V4::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4_PACKED"),true);
+	// V4A microbenchmarks improved, but matched games showed no
+	// meaningful win. Isolate V4B SH3 changes on the C48 renderer.
+	Epic12V4::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4_PACKED"),false);
 	if (Cv1kPerformanceOption(packed))
 		m_bitmaps16=(UINT16*)BurnMalloc(m_gfx_size*2);
 #endif

@@ -137,3 +137,27 @@ D:/retroarch_v4a_sample_akatana_ssh1200.log,
 D:/retroarch_v4a_stat_mmpork_ssh1200.log.
 Raw perf captures/reports and benchmark output under
 /tmp/fbneo-cv1k-v4 in WSL. No ROM data committed.
+
+## V4A full-core A/B result (after CI 46236683708)
+
+Matched packed VRAM, same binary/CPU options, perf stat enabled,
+physical RK3566, one A/B pair per game. All eight runs completed.
+All POLL/DATA (probe count omitted)/DATA FULL/TILE/global/exit
+markers match. A/B start temperatures differ; small timing
+differences cannot establish a material gain.
+
+| Game | Frames | CPU off/on ms | Core off/on ms | Worker off/on ms | Late off/on | >20ms off/on |
+|---|---:|---:|---:|---:|---:|---:|
+| mmpork | 2640 | 8.9858/8.9527 | 10.1406/10.0978 | 5.4409/5.4404 | 287/279 | 110/114 |
+| akatana | 1200 | 13.4274/13.5316 | 13.9433/14.0401 | 1.2569/1.3174 | 405/384 | 277/283 |
+| ddpsdoj | 1200 | 13.9793/13.8963 | 14.4875/14.4067 | 1.3297/1.3502 | 393/397 | 285/281 |
+| ddpdfk | 1200 | 12.1627/12.0906 | 12.7256/12.6505 | 0.9827/0.9937 | 336/329 | 114/110 |
+
+mmpork 2041..2640 high window core 14.377/14.329ms,
+worker 10.689/10.701ms; aggregate cycles 79818522079/79598024994,
+instructions 36875577866/36386702828, branch misses
+161051115/155038278, cache misses 223243176/218233193.
+The synthetic large gains did not carry over to games. No
+additional 7320-frame A/B warranted for this revision. Keep
+V4A available but opt-in in V4B; continue CPU work. All longer
+game sessions and other SoCs remain untested. Device not updated.

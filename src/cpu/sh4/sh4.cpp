@@ -4722,6 +4722,8 @@ void Sh3Cv1kV2Report()
 		(unsigned long long)s.c46Guard[Sh3V2::GuardAlign],(unsigned long long)s.c46Guard[Sh3V2::GuardHandler],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardWatch],(unsigned long long)s.c46Guard[Sh3V2::GuardDT],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardOdd],(unsigned long long)s.c46PreciseStores);
+	if(cv1kV4BStatus)bprintf(PRINT_UI,_T("CV1K V4B SR: direct %llu fallback %llu blocks %llu\n"),
+		(unsigned long long)s.v4bStatus,(unsigned long long)s.c46Guard[Sh3V2::GuardSR],(unsigned long long)s.v4bBlocks);
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1K C48 internal: dma %llu portj %llu inline_idle %u\n"),
 		(unsigned long long)s.c48DirectDMA,(unsigned long long)s.c48DirectPort,unsigned(cv1kC48InlineIdle));
 	if(cv1kC47Enabled){
@@ -4884,6 +4886,7 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
 	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
+	if(cv1kV4BStatus)bprintf(PRINT_UI,_T("CV1000 SH3 V4B: guarded SR continuation enabled\n"));
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
 	if(cv1kC47Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.7: shared guard exits %s, pure I/O %s, scratch %s, sampled I/O %s\n"),
