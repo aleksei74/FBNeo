@@ -58,6 +58,8 @@ struct Cv1kV2Stats {
 	UINT64 c47DirectIO,c47DirectScratch,c47DirectIdle,c47Samples,c47Region[33];
 	UINT64 c48DirectDMA,c48DirectPort;
 	UINT64 v4bStatus,v4bBlocks;
+	UINT64 v4c2Adapters,v4c2Direct,v4c2Bytes,v4c2Saved,v4c2Carried,v4c2Fallback;
+	UINT64 v4dLiterals;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -92,13 +94,13 @@ static bool cv1kC3Enabled;
 // C4 pinned descriptors, one native body per promoted guest entry.
 // The generated entry gate checks both an exact validation token and
 // the live backing-page generation, even for an old incoming edge.
-struct Cv1kC4Edge {UINT32 pc,at,linked,next;bool reuseSafe;};
+struct Cv1kC4Edge {UINT32 pc,at,linked,next;bool reuseSafe;UINT32 normalAt;};
 struct Cv1kC4Block {
 	Sh3V2::GlobalStamp stamp;
 	uint64_t mapVersion;
 	const UINT16 *source;
 	UINT32 pc,offset,reuseOffset;
-	UINT16 reloadMask;
+	UINT16 reloadMask,dirtyMask;
 	UINT16 ops[Sh3Native::MaxOps];
 	UINT8 count,body,watch,edges;
 	bool active,trusted;
@@ -114,7 +116,8 @@ static constexpr unsigned Cv1kC4MapSize=8192;
 static Cv1kC4Block *cv1kC4Blocks;
 struct Cv1kV4CProfile {Sh3V2::V4CEdgeProfile live;uint64_t previous[3];};
 static Cv1kV4CProfile *cv1kV4CProfiles;
-static bool cv1kV4CReuse;
+static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals;
+static unsigned cv1kV4CAdapterBytes;
 // Both emitters allocate non-hot GPRs in ascending guest-register
 // order to w9..w15. The target's list must be a nonempty prefix of
 // the source's list, not merely a subset.
@@ -273,6 +276,7 @@ static inline uint64_t Cv1kC4BlockToken(const Cv1kC4Block &d){
 static inline unsigned Cv1kC4MapIndex(UINT32 pc){return (pc>>1)&(Cv1kC4MapSize-1);}
 static void Cv1kC4ResetCode(){
 	cv1kC4Count=cv1kC4Unknown=cv1kC4EagerBudget=0;
+	cv1kV4CAdapterBytes=0;
 	cv1kC4CooldownRead=cv1kC4CooldownWrite=0;++cv1kC4UnknownToken;
 	if(cv1kC4Map)memset(cv1kC4Map,0,sizeof(Cv1kC4Target)*Cv1kC4MapSize);
 	++cv1kC4Token;++cv1kC45Token;cv1kC45LastScoped=false;cv1kC45ScannedEpoch=~uint64_t(0);
@@ -366,7 +370,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
-	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=false;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -454,6 +458,8 @@ static bool Cv1kV2Enable(){
 	cv1kC48InlineIdle=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_INLINE_IDLE"),true);
 	cv1kV4BStatus=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4B_SR"),true);
 	cv1kV4CReuse=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_REUSE"),false);
+	cv1kV4CStitch=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_STITCH"),false);
+	cv1kV4DLiterals=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4D_LITERAL"),false);
 	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
 		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
 	return true;
@@ -700,17 +706,94 @@ static void Cv1kC4MapTarget(const Cv1kC4Block &d){
 	auto &slot=cv1kC4Map[Cv1kC4MapIndex(d.pc)];
 	if(slot.entry!=entry)slot={d.pc,0,entry};
 }
+// Static edge stitching. A value may remain dirty only when the
+// destination's own unconditional union writeback covers that GPR,
+// including its zero-op validity/budget exits. All other writes reach
+// guest state before shuffling any registers. No runtime allocations,
+// helper calls or new guest instructions in an adapter.
+static unsigned Cv1kV4CAdapter(unsigned sourceMask,unsigned sourceDirty,
+		unsigned targetMask,unsigned targetDirty,UINT32 *words,unsigned &carried){
+	unsigned from[16]={},to[16]={};
+	for(unsigned g=0,r=9,t=9;g<16;g++){
+		if(sourceMask&(1u<<g))from[g]=r++;
+		if(targetMask&(1u<<g))to[g]=t++;
+	}
+	const unsigned carry=sourceDirty&targetDirty;
+	carried=__builtin_popcount(carry);
+	unsigned n=0;
+	for(unsigned g=0;g<16;g++)if((sourceDirty&~carry)&(1u<<g))
+		words[n++]=0xb9000000u|(19<<5)|(g<<10)|from[g];
+	// Parallel copies and missing loads. A load must also wait until
+	// its destination is no longer a source for a pending copy.
+	unsigned pending=targetMask;
+	for(unsigned g=0;g<16;g++)if(from[g] && from[g]==to[g])pending&=~(1u<<g);
+	while(pending){
+		bool progress=false;
+		for(unsigned g=0;g<16;g++)if(pending&(1u<<g)){
+			bool needed=false;
+			for(unsigned h=0;h<16;h++)if(h!=g && (pending&(1u<<h)) && from[h]==to[g]){needed=true;break;}
+			if(needed)continue;
+			words[n++]=from[g]?0x2a0003e0u|(from[g]<<16)|to[g]:
+				0xb9400000u|(19<<5)|(g<<10)|to[g];
+			pending&=~(1u<<g);progress=true;
+		}
+		// Ascending guest-order allocations cannot produce copy cycles.
+		// Refuse any unexpected layout rather than publish unsafe code.
+		if(!progress)return ~0u;
+	}
+	return n;
+}
+static bool Cv1kV4CStitchEdge(const Cv1kC4Block &source,Cv1kC4Edge &edge,const Cv1kC4Block &target){
+	UINT32 words[32];unsigned carried;
+	const unsigned n=Cv1kV4CAdapter(source.reloadMask,source.dirtyMask,target.reloadMask,target.dirtyMask,words,carried);
+	const unsigned ordinary=__builtin_popcount(source.dirtyMask)+__builtin_popcount(target.reloadMask);
+	if(n==~0u || n>=ordinary || !target.reuseOffset)return false;
+	UINT32 dest=target.reuseOffset;
+	if(n){
+		// Keep adapter publication bounded; leave the original normal
+		// path available even if the code cache has no spare space.
+		const unsigned bytes=((n+1)*4+15)&~15u;
+		if(cv1kV4CAdapterBytes+bytes>512*1024 ||
+			cv1kV2Code.Used()+bytes>Sh3V2::CodeCache::Capacity-256*1024)return false;
+		words[n]=0x14000000u; // patch B only after publishing immutable adapter
+		UINT32 offset;
+		if(!cv1kV2Code.Publish(words,n+1,offset))return false;
+		cv1kV4CAdapterBytes+=bytes;
+		cv1kV2Stats.v4c2Bytes+=bytes;
+		if(!cv1kV2Code.PatchBranch(offset+n*4,dest))return false;
+		dest=offset;
+		++cv1kV2Stats.v4c2Adapters;
+	}else ++cv1kV2Stats.v4c2Direct;
+	if(!cv1kV2Code.PatchBranch(edge.at,dest))return false;
+	cv1kV2Stats.v4c2Saved+=ordinary-n;
+	cv1kV2Stats.v4c2Carried+=carried;
+	return true;
+}
 static void Cv1kC4Patch(Cv1kC4Block &source,Cv1kC4Edge &edge,const Cv1kC4Block *target){
 	const UINT32 id=target?unsigned(target-cv1kC4Blocks)+1:0;
 	if(edge.linked==id)return;
 	const bool compatible=target && edge.reuseSafe && Cv1kV4CCompatible(source.reloadMask,target->reloadMask);
 	const bool reuse=cv1kV4CReuse && compatible && target->reuseOffset;
-	const UINT32 dest=target?(reuse?target->reuseOffset:target->offset):edge.at+4;
-	if(cv1kV2Code.PatchBranch(edge.at,dest)){
+	bool patched=false,stitched=false;
+	if(cv1kV4CStitch && edge.normalAt){
+		if(target)stitched=Cv1kV4CStitchEdge(source,edge,*target);
+		if(stitched)patched=true;
+		else{
+			// Revert the inner branch first so an unlink always reaches
+			// the source's flush+cold tail, not an old target.
+			patched=cv1kV2Code.PatchBranch(edge.normalAt,target?target->offset:edge.normalAt+4) &&
+				cv1kV2Code.PatchBranch(edge.at,edge.at+4);
+			if(target && patched)++cv1kV2Stats.v4c2Fallback;
+		}
+	}else{
+		const UINT32 dest=target?(reuse?target->reuseOffset:target->offset):edge.at+4;
+		patched=cv1kV2Code.PatchBranch(edge.at,dest);
+	}
+	if(patched){
 		edge.linked=id;++cv1kV2Stats.globalPatched;
 		if(cv1kV4CProfiles){
 			auto &p=cv1kV4CProfiles[(&source-cv1kC4Blocks)*3+(&edge-source.edge)];
-			p.live.mode=!target?0:compatible?2:1;
+			p.live.mode=!target?0:(cv1kV4CStitch?stitched:compatible)?2:1;
 		}
 	}
 }
@@ -870,7 +953,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
 	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
 	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;
-	global.v4cReuse=cv1kV4CReuse;
+	global.v4cReuse=cv1kV4CReuse||cv1kV4CStitch;global.v4cStitch=cv1kV4CStitch;
 	if(cv1kV4CProfiles)for(unsigned i=0;i<3;i++){
 		auto &p=cv1kV4CProfiles[cv1kC4Count*3+i];p={};global.v4cProfile[i]=&p.live;
 	}
@@ -888,6 +971,22 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	if(MemMapR[page]==MemMapF[page])
 		for(unsigned i=0;i<body && i+1<count;i++)
 			if(Sh3V2::IsDT(code[i]) && code[i+1]!=0x8bfd){global.fastDT[i]=true;++nDT;}
+	unsigned nLiterals=0;
+	if(cv1kV4DLiterals && d.trusted)for(unsigned i=0;i<body;i++){
+		const unsigned top=code[i]>>12;
+		if(top!=9 && top!=13)continue;
+		const bool word=top==9;
+		const UINT32 opPC=pc+i*2;
+		const UINT32 ea=(word?opPC+4:(opPC+4)&~3u)+(code[i]&255)*(word?2:4);
+		if(ea>=0xe0000000u)continue;
+		const unsigned dataPage=(ea&AM)>>SH3_SHIFT;
+		const auto *base=word?MemMapR[dataPage]:MemMapRL[dataPage];
+		// Reuse the explicit board backing proof, but check the
+		// actual DATA map (long handlers can differ from fetch).
+		if((uintptr_t)base<SH3_MAXHANDLER || !Cv1kV2TrustedCode(ea,base))continue;
+		global.v4dLiteral[i]=base+(ea&SH3_PAGEM);
+		++nLiterals;
+	}
 	Sh3V2::CompactEmitter emit(words);unsigned unused=0;
 	if(!emit.BuildResident(code,count,pc,body,NULL,0,NULL,unused,false,0,&global)){
 		Cv1kV2Reject(learn);return true;
@@ -899,10 +998,11 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		cv1kV2Full=true;++cv1kV2Stats.full;++cv1kV2Stats.globalFull;
 		return true;
 	}
-	d.edges=global.count;d.reloadMask=global.v4cReloadMask;
+	d.edges=global.count;d.reloadMask=global.v4cReloadMask;d.dirtyMask=global.v4cDirtyMask;
 	if(global.v4cReuseEntry)d.reuseOffset=d.offset+UINT32((global.v4cReuseEntry-words)*4);
 	for(unsigned i=0;i<d.edges;i++)
-		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0,0,global.v4cSafeEdge[i]};
+		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0,0,global.v4cSafeEdge[i],
+			global.v4cNormalPatch[i]?d.offset+UINT32((global.v4cNormalPatch[i]-words)*4):0};
 	Cv1kC43MarkCode(watch,pc,d.verifyCount*2);
 	if(d.coherent==1)++cv1kV2Stats.c45RamBlocks;
 	if(d.coherent==2)++cv1kV2Stats.c45RomBlocks;
@@ -936,7 +1036,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		if(src.active && src.mapVersion==cv1kV2MapVersion)
 			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src,src.edge[j],&d);
 	}
-	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;
+	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;cv1kV2Stats.v4dLiterals+=nLiterals;
 	if(cv1kV4BStatus)for(unsigned i=0;i<body;i++)if(Sh3V2::V4BStatus(code[i])){
 		++cv1kV2Stats.v4bBlocks;break;
 	}

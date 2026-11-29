@@ -187,10 +187,12 @@ struct GlobalBuild {
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
 	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch,c48DMA,c48Port,c48InlineIdle,v4bSR;
 	unsigned sequentialReason;
-	bool v4cReuse,v4cSafeEdge[3];
-	uint16_t v4cReloadMask;
+	bool v4cReuse,v4cStitch,v4cSafeEdge[3];
+	uint16_t v4cReloadMask,v4cDirtyMask;
+	uint32_t *v4cNormalPatch[3];
 	uint32_t *v4cReuseEntry;
 	V4CEdgeProfile *v4cProfile[3];
+	const uint8_t *v4dLiteral[64];
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardSR,GuardKinds};
@@ -230,6 +232,8 @@ class CompactEmitter {
 	struct ExactFixup {uint32_t *at,*resume;uint8_t done,size;};
 	ExactFixup exact_[CompactMaxOps];
 	unsigned fixCount_,idleCount_,watchCount_,exactCount_,p4Count_;
+	struct LiteralFixup {uint32_t *at;const uint8_t *ptr;};
+	LiteralFixup literal_[CompactMaxOps];unsigned literalCount_=0;
 	uint32_t *entrySR_;
 	bool failed_;
 	static uint32_t Mov(unsigned d,unsigned s){return 0x2a0003e0u|(s<<16)|d;}
@@ -322,6 +326,19 @@ class CompactEmitter {
 			if(top==12){
 				*p_++=0xb9000010u|(EABase()<<5);
 				*p_++=Mov(W(0),16);return true;
+			}
+			if(global_ && global_->v4dLiteral[done]){
+				// Mapping proved for this constant guest address; the
+				// ordinary block token/map-version contract fences remaps.
+				// Read the live backing bytes, never a folded guest value.
+				if(literalCount_>=CompactMaxOps)return false;
+				literal_[literalCount_++]={p_,global_->v4dLiteral[done]};
+				*p_++=0; // ldr x17, embedded host address
+				*p_++=0xb9000010u|(EABase()<<5);
+				const unsigned d=W(n);
+				*p_++=(word?0x79c00220u:0xb9400220u)|d;
+				if(!word)*p_++=0x13804000u|(d<<16)|(d<<5)|d;
+				return true;
 			}
 			ResolveAddress(word?1:2,false,done);
 			*p_++=0xb9000010u|(EABase()<<5);
@@ -757,6 +774,10 @@ public:
 			if(global){Imm(6,why);*p_++=0xb900fac6u;} // str w6,[x22,#248]
 		};
 		auto cold=[&](uint32_t target,unsigned why=2){Imm32(16,target);reason(why);*p_++=0xd65f03c0u;};
+		auto flush=[&](){
+			for(unsigned g=0;g<16;g++)if((dirty_&~ResidentHotMask)&(1u<<g))
+				*p_++=0xb9000000u|(19<<5)|(g<<10)|reg_[g];
+		};
 		auto edge=[&](uint32_t target,unsigned why=5,bool reuseSafe=true){
 			if(global){
 				if(global->count>=3){failed_=true;return;}
@@ -777,6 +798,13 @@ public:
 				}
 				global->patch[e]=p_;global->target[global->count++]=target;
 				*p_++=0x14000001u; // initially branch to its own cold tail
+				if(global->v4cStitch && reuseSafe){
+					// Safe default path: complete the writeback before
+					// the ordinary target entry or the original cold exit.
+					flush();
+					global->v4cNormalPatch[e]=p_;
+					*p_++=0x14000001u;
+				}
 				cold(target,global->paged?why:2);
 			}else if(member(target)){edges[nEdge++]={p_,target,false};*p_++=0x14000000u;}
 			else cold(target);
@@ -814,10 +842,6 @@ public:
 			BC(miss,p_,1);
 			*empty=0xb4000011u|((uint32_t(p_-empty)&0x7ffffu)<<5);
 			reason(2);*p_++=0xd65f03c0u;
-		};
-		auto flush=[&](){
-			for(unsigned g=0;g<16;g++)if((dirty_&~ResidentHotMask)&(1u<<g))
-				*p_++=0xb9000000u|(19<<5)|(g<<10)|reg_[g];
 		};
 		auto debit=[&](unsigned opsDone,unsigned cost,bool complete){
 			if(opsDone)*p_++=0x11000063u|(opsDone<<10); // add w3,w3,#ops
@@ -872,7 +896,7 @@ public:
 			global->v4cReloadMask=used_&~ResidentHotMask;
 			if(global->v4cReuse){
 				loadBindings();
-				if(global->v4cReloadMask)global->v4cReuseEntry=p_;
+				if(global->v4cReloadMask || global->v4cStitch)global->v4cReuseEntry=p_;
 			}
 		}
 		uint32_t *stampLoad=NULL,*epochMiss=NULL,*genMiss=NULL;
@@ -896,7 +920,12 @@ public:
 		for(unsigned i=0;i<body;i++)if(!Emit(ops[i],i))return false;
 		uint32_t *notTaken=terminal?EmitTerminal(ops[body],ops,body,count):NULL;
 		if(failed_)return false;
-		flush();debit(count,worst,true);
+		if(global)global->v4cDirtyMask=dirty_&~ResidentHotMask;
+		// In stitch mode static edges own writeback. Dynamic transfers
+		// and legacy mode still commit all non-hot registers here.
+		if(!global || !global->v4cStitch ||
+			(terminal && GlobalDynamic(ops[body],relative)))flush();
+		debit(count,worst,true);
 		if(!terminal){
 			Imm32(1,pc+count*2);edge(pc+count*2,global&&global->c42?global->sequentialReason:7);
 		}else{
@@ -934,10 +963,13 @@ public:
 			}
 			if(notTaken){
 				BC(notTaken,p_,(op&0x0200)?1:0);
-				flush();debit(body+1,body+1+prefix[body],true);Imm32(1,next);edge(next);
+				if(!global || !global->v4cStitch)flush();
+				debit(body+1,body+1+prefix[body],true);Imm32(1,next);edge(next);
 			}
 		}
-		BC(budget,p_,3);cold(pc,3);
+		BC(budget,p_,3);
+		if(global && global->v4cStitch)flush(); // incoming carried dirty values
+		cold(pc,3);
 		auto ioCall=[&](unsigned mode,unsigned done,unsigned kind,uint32_t *resume){
 			*p_++=0xf900aadeu; // save resident link
 			Imm(8,mode);LdrX(6,MemBase(),328);
@@ -1042,11 +1074,19 @@ public:
 				*p_++=0xd50324dfu; // RAS indirect branch target
 				edge(rasGuest,8,false); // caller bindings do not survive the callee
 			}
-			BC(epochMiss,p_,1);BC(genMiss,p_,1);cold(pc,1);
+			BC(epochMiss,p_,1);BC(genMiss,p_,1);
+			if(global->v4cStitch)flush(); // even zero-op exits commit incoming values
+			cold(pc,1);
 			if((p_-stampLoad)&1)*p_++=0xd503201fu;
 			*stampLoad=0x58000011u|((uint32_t(p_-stampLoad)&0x7ffffu)<<5);
 			const uint64_t ptr=(uintptr_t)global->stamp;
 			*p_++=uint32_t(ptr);*p_++=uint32_t(ptr>>32);
+			for(unsigned i=0;i<literalCount_;i++){
+				const auto &f=literal_[i];
+				*f.at=0x58000011u|((uint32_t(p_-f.at)&0x7ffffu)<<5);
+				const uint64_t addr=(uintptr_t)f.ptr;
+				*p_++=uint32_t(addr);*p_++=uint32_t(addr>>32);
+			}
 		}
 		return !failed_;
 	}
