@@ -540,7 +540,7 @@ int main(){
 		int width=c>=8?31+Random()%99:1+Random()%129,srcx=128+Random()%32;
 		int dstx=c>=8?srcx+overlapOffsets[c-8]:overlap?srcx+(int(c%7)-3):512;
 		int srcy=1,dsty=overlap?1:0;
-		int flipy=0,height=1;
+		int flipy=0,height=c>=8?2:1; // exercise prepared multi-row path
 		clr_t tint={uint8_t(Random()%64),uint8_t(Random()%64),uint8_t(Random()%64),0};
 		uint8_t sa=Random()%32,da=Random()%32;
 		epic12_device_blit_delay=0;epic12_blend_neon=false;m_bitmaps=scalar;
@@ -553,9 +553,10 @@ int main(){
 		}
 		// Same real generated rasterizer with the packed backend, scalar
 		// and NEON; compare every VRAM pixel and delay to the legacy path.
-		for(unsigned variant=0;variant<4;variant++){
-			const unsigned simd=variant&1;
+		for(unsigned variant=0;variant<5;variant++){
+			const unsigned simd=(variant&1)||variant==4;
 			Epic12Packed::specialized=variant>=2;
+			Epic12V4::enabled=variant==4;
 			for(unsigned i=0;i<sizeof(packed)/sizeof(packed[0]);i++)packed[i]=Epic12Packed::Pack(original[i]);
 			m_bitmaps16=packed;m_bitmaps=nullptr;epic12_blend_neon=simd;
 			epic12_device_blit_delay=0;
@@ -571,7 +572,8 @@ int main(){
 		cases++;
 	}
 	Epic12Packed::specialized=true;
-	printf("EPIC12 packed generic/specialized scalar/NEON: %u cases each PASS (512 modes)\n",cases);
+	Epic12V4::enabled=true;
+	printf("EPIC12 packed generic/specialized scalar/NEON and V4A prepared: %u cases each PASS (512 modes)\n",cases);
 	printf("EPIC12 real scalar/NEON blitter: %u cases PASS (all 512 blend variants)\n",cases);
 #if THREADY == THREADY_PTHREAD
 	blitPreciseEnabled=false; // Preserve legacy acceptance/rejection fixtures.

@@ -58,7 +58,7 @@ static Sh3Cv1kPollStats cv1kPrevPoll={};
 static Sh3Cv1kDataStats cv1kPrevData={};
 static Sh3Cv1kDataFullStats cv1kPrevDataFull={};
 static Epic12PerfStats cv1kPrevBlit = {};
-static unsigned cv1kFrames, cv1kLate, cv1kLate25, cv1kLate33;
+static unsigned cv1kFrames, cv1kLate, cv1kLate20, cv1kLate22, cv1kLate25, cv1kLate33;
 static UINT64 cv1kCpuPeakNs, cv1kWaitPeakNs, cv1kThreadNs;
 static unsigned cv1kThreadSamples;
 // Diagnostic capture of the actual host work hidden in the CPU phase.
@@ -182,7 +182,7 @@ static UINT64 Cv1kThreadNow() {
 	return 0;
 }
 static void Cv1kResetLatency() {
-	cv1kLate25=cv1kLate33=cv1kThreadSamples=0;
+	cv1kLate20=cv1kLate22=cv1kLate25=cv1kLate33=cv1kThreadSamples=0;
 	cv1kCpuPeakNs=cv1kWaitPeakNs=cv1kThreadNs=0;
 }
 static UINT64 Cv1kNow() {
@@ -222,6 +222,8 @@ static void Cv1kProfileFrame(UINT64 start) {
 	cv1kFrameNs += ns;
 	if (ns > cv1kPeakNs) cv1kPeakNs = ns;
 	if (ns > 16666667) cv1kLate++;
+	if (ns > 20000000) cv1kLate20++;
+	if (ns > 22222222) cv1kLate22++;
 	if (ns > 25000000) cv1kLate25++;
 	if (ns > 33333333) cv1kLate33++;
 	if (++cv1kFrames < 120) return;
@@ -232,6 +234,8 @@ static void Cv1kProfileFrame(UINT64 start) {
 	bprintf(PRINT_UI, _T("CV1K PERF: core avg %.3f ms peak %.3f ms late %u; CPU %.3f audio %.3f wait %.3f draw %.3f\n"),
 		cv1kFrameNs*scale, cv1kPeakNs/1000000.0, cv1kLate, cv1kCpuNs*scale,
 		cv1kAudioNs*scale, cv1kWaitNs*scale, cv1kDrawNs*scale);
+	bprintf(PRINT_UI,_T("CV1K DEADLINE: over20 %u over22 %u over25 %u over33 %u\n"),
+		cv1kLate20,cv1kLate22,cv1kLate25,cv1kLate33);
 	bprintf(PRINT_UI, _T("CV1K JIT: native ops %llu spans %llu built %llu\n"),
 		(unsigned long long)(ops-cv1kPrevOps), (unsigned long long)(spans-cv1kPrevSpans),
 		(unsigned long long)(built-cv1kPrevBuilt));

@@ -121,6 +121,36 @@ static const void FUNCNAME(BLIT_PARAMS)
 		if(dimx<=startx || dimy<=starty)return;
 #if EPIC12_NEON
 		const bool neon=epic12_blend_neon;
+		if(neon && Epic12V4::enabled && Epic12Packed::specialized &&
+			Epic12V4::UsePrepared<FLIPX,TRANSPARENT>(dimx-startx,dimy-starty,
+				tint_clr->r,tint_clr->g,tint_clr->b,
+#if REALLY_SIMPLE == 1
+				false,
+#else
+				TINT,
+#endif
+				BLENDED)){
+#if BLENDED == 1
+			const auto plan=Epic12V4::Prepare<FLIPX,TRANSPARENT>(
+				_SMODE,_DMODE,s_alpha,d_alpha,tint_clr->r,tint_clr->g,tint_clr->b,TINT,true);
+#else
+			const auto plan=Epic12V4::Prepare<FLIPX,TRANSPARENT>(
+				0,0,s_alpha,d_alpha,tint_clr->r,tint_clr->g,tint_clr->b,
+#if REALLY_SIMPLE == 1
+				false,
+#else
+				TINT,
+#endif
+				false);
+#endif
+			for(y=starty;y<dimy;y++){
+				UINT16 *d=m_bitmaps16+(dst_y_start+y)*0x2000+dst_x_start+startx;
+				const UINT16 *s=m_bitmaps16+((src_y+yf*y)&0x0fff)*0x2000+
+					(FLIPX?src_x-startx:src_x+startx);
+				plan.run(d,s,dimx-startx,plan);
+			}
+			return;
+		}
 #else
 		const bool neon=false;
 #endif

@@ -14,6 +14,7 @@ Redistributions may not be sold, nor may they be used in a commercial product or
 #include "rectangle.h"
 #include "epic12_fast.h"
 #include "epic12_packed.h"
+#include "epic12_packed_v4.h"
 #include <chrono>
 #include <atomic>
 #include <math.h> // floor()
@@ -432,12 +433,14 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	const char *packed=getenv("FBNEO_CV1K_VRAM16");
 	const char *special=getenv("FBNEO_CV1K_PACKED_FAST");
 	Epic12Packed::specialized=!special || strcmp(special,"0")!=0;
+	Epic12V4::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4_PACKED"),true);
 	if (Cv1kPerformanceOption(packed))
 		m_bitmaps16=(UINT16*)BurnMalloc(m_gfx_size*2);
 #endif
 	if (!m_bitmaps16) m_bitmaps=(UINT32*)BurnMalloc(m_gfx_size*4);
 	bprintf(PRINT_UI,_T("CV1000 EPIC12 VRAM: %s\n"),m_bitmaps16?_T("16-bit packed (experimental)"):_T("32-bit expanded"));
 	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 EPIC12 packed specialized rows: %s\n"),Epic12Packed::specialized?_T("enabled"):_T("disabled"));
+	if(m_bitmaps16)bprintf(PRINT_UI,_T("CV1000 V4A prepared packed renderer: %s\n"),Epic12V4::enabled?_T("enabled"):_T("disabled"));
 
 	m_clip.set(0, 0x2000-1, 0, 0x1000-1);
 
