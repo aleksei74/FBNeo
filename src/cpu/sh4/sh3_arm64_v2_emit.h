@@ -157,19 +157,41 @@ inline bool Tier3Candidate(uint16_t op){
 // Never admit this operation in a delayed slot.
 static constexpr uint32_t V4BSRMask=0x700083f3u;
 inline bool V4BStatus(uint16_t op){return (op&0xf0ff)==0x400e;}
-inline bool GlobalCandidate(uint16_t op,bool c42=false,bool v4b=false){
-	return ExtendedCandidate(op)||Tier2Candidate(op)||(c42&&Tier3Candidate(op))||
-		(v4b&&V4BStatus(op));
+// V11 admits callback-free arithmetic slots and non-SR stack
+// restores. No new memory/PR/SR/PC-relative operation is admitted
+// in a delayed slot. All privileged IRQ/bank transitions stay slow.
+inline bool V11Slot(uint16_t op){
+	const unsigned k=op&0xf00f,key=op&0xf0ff;
+	return k==0x0007||k==0x200e||k==0x200f||
+		k==0x400c||k==0x400d||key==0x001a||key==0x000a||key==0x4011;
 }
-inline unsigned GlobalExtra(uint16_t op,bool c42=false){
+inline bool V11Stack(uint16_t op){
+	const unsigned key=op&0xf0ff;
+	return key==0x4017||key==0x4027||key==0x4016||key==0x4006;
+}
+inline bool V11ControlRestore(uint16_t op){
+	return (op&0xf0ff)==0x4017||(op&0xf0ff)==0x4027;
+}
+inline unsigned V11RestoreBase(uint16_t op){
+	const unsigned n=(op>>8)&15,m=(op>>4)&15,key=op&0xf0ff;
+	if((op&0xf00f)==0x6006 && n!=m)return m;
+	if(V11Stack(op)||key==0x4026)return n;
+	return 16;
+}
+inline bool GlobalCandidate(uint16_t op,bool c42=false,bool v4b=false,bool v11Stack=false){
+	return ExtendedCandidate(op)||Tier2Candidate(op)||(c42&&Tier3Candidate(op))||
+		(v4b&&V4BStatus(op))||(v11Stack&&V11Stack(op));
+}
+inline unsigned GlobalExtra(uint16_t op,bool c42=false,bool v11Stack=false){
+	if(v11Stack&&V11ControlRestore(op))return 2;
 	const unsigned k=op&0xf00f;
 	return k==0x0007||(c42&&(k==0x3005||k==0x300d))?1:
 		c42&&(op>>8)==0xcb?2:0;
 }
-inline bool GlobalSafeSlot(uint16_t op,bool c42=false){
+inline bool GlobalSafeSlot(uint16_t op,bool c42=false,bool v11Slots=false){
 	// The memory slot is preflighted before committing any branch effect.
 	// PR access slots remain on the authoritative interpreter (call order).
-	return SafeSlot(op)||MemoryOp(op)||
+	return (v11Slots&&V11Slot(op))||SafeSlot(op)||MemoryOp(op)||
 		(Tier2Memory(op)&&(op&0xf0ff)!=0x4022&&(op&0xf0ff)!=0x4026)||
 		(c42&&Tier3Candidate(op)&&!GlobalExtra(op,true));
 }
@@ -193,8 +215,8 @@ struct GlobalBuild {
 	uint32_t *v4cReuseEntry;
 	V4CEdgeProfile *v4cProfile[3];
 	const uint8_t *v4dLiteral[64];
-	bool v8Fusion,v10Literal;
-	unsigned v8Pairs,v8Branches;
+	bool v8Fusion,v10Literal,v11Slots,v11Stack;
+	unsigned v8Pairs,v8Branches,v11SlotCount,v11StackRuns,v11StackWords;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardSR,GuardKinds};
@@ -997,12 +1019,12 @@ public:
 		const bool terminal=body<count;
 		if(terminal && (!GlobalTerminal(ops[body],relative) ||
 			count!=body+1+unsigned(Delayed(ops[body])) ||
-			(Delayed(ops[body])&&!(global?GlobalSafeSlot(ops[body+1],global->c42):SafeSlot(ops[body+1])))))return false;
+			(Delayed(ops[body])&&!(global?GlobalSafeSlot(ops[body+1],global->c42,global->v11Slots):SafeSlot(ops[body+1])))))return false;
 		for(unsigned i=0;i<count;i++){
 			if(terminal && i==body){
 				if(GlobalDynamic(ops[i],relative) && ops[i]!=0x000b)used_|=1u<<((ops[i]>>8)&15);
 			}else{
-				if(!(global?GlobalCandidate(ops[i],global->c42,global->v4bSR):ExtendedCandidate(ops[i])))return false;
+				if(!(global?GlobalCandidate(ops[i],global->c42,global->v4bSR,global->v11Stack):ExtendedCandidate(ops[i])))return false;
 				used_|=Footprint(ops[i]);
 			}
 		}
@@ -1152,13 +1174,31 @@ public:
 			genMiss=p_++;
 		}
 		unsigned prefix[CompactMaxOps+1]={};
-		for(unsigned i=0;i<body;i++)prefix[i+1]=prefix[i]+(global?GlobalExtra(ops[i],global->c42):0);
-		const unsigned worst=count+prefix[body]+(terminal?ExtraCycles(ops[body]):0);
+		for(unsigned i=0;i<body;i++)prefix[i+1]=prefix[i]+(global?GlobalExtra(ops[i],global->c42,global->v11Stack):0);
+		const unsigned slotExtra=global && terminal && Delayed(ops[body])?
+			GlobalExtra(ops[body+1],global->c42,global->v11Stack):0;
+		const unsigned worst=count+prefix[body]+(terminal?ExtraCycles(ops[body]):0)+slotExtra;
+		if(global && global->v11Slots && terminal && Delayed(ops[body]) &&
+			V11Slot(ops[body+1])&&!GlobalSafeSlot(ops[body+1],global->c42))
+			++global->v11SlotCount;
 		*p_++=0x710003bfu|(worst<<10); // cmp w29,#maxCost
 		uint32_t *budget=p_++;
 		if(!global || !global->v4cReuse)loadBindings();
 		const bool fusion=global && global->v8Fusion;
 		for(unsigned i=0;i<body;i++){
+			if(global && global->v11Stack){
+				const unsigned base=V11RestoreBase(ops[i]);
+				if(base<16){
+					unsigned n=1;
+					while(n<8 && i+n<body && V11RestoreBase(ops[i+n])==base)++n;
+					if(n>1||V11Stack(ops[i])){
+						EmitV11Restore(ops+i,n,i,base);
+						global->v11StackWords+=n;
+						if(n>1)++global->v11StackRuns;
+						i+=n-1;continue;
+					}
+				}
+			}
 			if(fusion && i+1<body && EmitV8Pair(ops[i],ops[i+1])){
 				++global->v8Pairs;++i;continue;
 			}
@@ -1340,6 +1380,51 @@ public:
 		return !failed_;
 	}
 private:
+	// Direct mapped postincrement restores. Prove the complete span
+	// before any guest mutation; do not call the MMIO/idle resolver.
+	// Aligned long reads use the authoritative long map, not fetch or
+	// word mappings. A failed span guard returns at the first op.
+	// Sequentially restore the values, preserving EA only for those
+	// instructions that update it, then advance the original base.
+	void EmitV11Restore(const uint16_t *ops,unsigned count,unsigned done,unsigned base){
+		const unsigned ptr=R(base);W(base);
+		*p_++=Mov(16,ptr);
+		*p_++=0x531d7e08u;*p_++=0x71001d1fu;Guard(0,done,GuardP4);
+		*p_++=0x12007207u;
+		*p_++=0x720004ffu;Guard(1,done,GuardAlign);
+		*p_++=0x53107ce8u;
+		LdrX(17,MemBase(),8);
+		*p_++=0xf8687a31u; // ldr x17,[x17,x8,lsl #3]
+		*p_++=0xf100223fu;Guard(3,done,GuardHandler);
+		*p_++=0x12003ce7u;
+		if(count>1){
+			Imm32(6,65536-count*4);
+			*p_++=0x6b0600ffu;Guard(8,done,GuardOther);
+		}
+		*p_++=0x8b070231u; // add x17,x17,x7
+		int lastEA=-1;
+		for(unsigned i=0;i<count;i++){
+			const uint16_t op=ops[i];
+			const bool gpr=(op&0xf00f)==0x6006;
+			const unsigned key=op&0xf0ff;
+			const unsigned dest=gpr?W((op>>8)&15):key==0x4026?2:6;
+			LdrW(dest,17,i*4);
+			*p_++=0x13804000u|(dest<<16)|(dest<<5)|dest;
+			if(!gpr){
+				lastEA=int(i);
+				if(key!=0x4026){
+					const unsigned off=key==0x4017?252:key==0x4027?416:
+						key==0x4006?272:256;
+					*p_++=0xb9000000u|((off/4)<<10)|(MemBase()<<5)|dest;
+				}
+			}
+		}
+		if(lastEA>=0){
+			*p_++=0x11000207u|(unsigned(lastEA)*4<<10); // add w7,w16,#offset
+			*p_++=0xb9000007u|(EABase()<<5); // str w7,[x21]
+		}
+		*p_++=0x11000000u|((count*4)<<10)|(ptr<<5)|ptr;
+	}
 	// Only compare encodings whose emitted CMP/TST sets NZCV and whose
 	// following CSET/BFI materialization of guest T does not alter it.
 	// T is still architecturally committed, including both branch exits.

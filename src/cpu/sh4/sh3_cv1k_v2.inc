@@ -61,6 +61,7 @@ struct Cv1kV2Stats {
 	UINT64 v4c2Adapters,v4c2Direct,v4c2Bytes,v4c2Saved,v4c2Carried,v4c2Fallback;
 	UINT64 v4dLiterals,v8Pairs,v8Branches,v9Built,v9Calls,v9Rounds,v9Ops,v9Rejects;
 	UINT64 v10CopyBuilt,v10CopyCalls,v10CopyRounds,v10CopyOps,v10CopyRejects,v10Release;
+	UINT64 v11SlotCount,v11StackRuns,v11StackWords;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -118,7 +119,7 @@ static Cv1kC4Block *cv1kC4Blocks;
 struct Cv1kV4CProfile {Sh3V2::V4CEdgeProfile live;uint64_t previous[3];};
 static Cv1kV4CProfile *cv1kV4CProfiles;
 static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals,cv1kV8Fusion,cv1kV9Literal;
-static bool cv1kV10Copy,cv1kV10Literal,cv1kV10Flow;
+static bool cv1kV10Copy,cv1kV10Literal,cv1kV10Flow,cv1kV11Slots,cv1kV11Stack;
 static unsigned cv1kV4CAdapterBytes;
 // Both emitters allocate non-hot GPRs in ascending guest-register
 // order to w9..w15. The target's list must be a nonempty prefix of
@@ -372,7 +373,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
-	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=cv1kV10Copy=cv1kV10Literal=cv1kV10Flow=false;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=cv1kV10Copy=cv1kV10Literal=cv1kV10Flow=cv1kV11Slots=cv1kV11Stack=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -463,6 +464,12 @@ static bool Cv1kV2Enable(){
 	cv1kV4CStitch=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_STITCH"),false);
 	cv1kV4DLiterals=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4D_LITERAL"),false);
 	cv1kV8Fusion=cv1kC48Enabled && cv1kC42Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_FUSION"));
+	// Normal Linux ARM64 libretro preset; older stitch/reuse experiments
+	// remain independent and do not mix with the new paths.
+	cv1kV11Slots=cv1kC48Enabled && cv1kC42Enabled && !cv1kV4CReuse && !cv1kV4CStitch &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V11_SLOTS"));
+	cv1kV11Stack=cv1kC48Enabled && cv1kC42Enabled && !cv1kV4CReuse && !cv1kV4CStitch &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V11_STACK"));
 
 	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
 		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
@@ -650,7 +657,7 @@ static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,U
 	if((op>>12)==10 && (op&0xfff)==0xffe)return false; // BRA self burn
 	if(!Sh3V2::Delayed(op))return true;
 	if(body+1>=available || !(pc+body*2+2) ||
-		!(cv1kC4Enabled?Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled):Sh3V2::SafeSlot(code[body+1])))return false;
+		!(cv1kC4Enabled?Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled,cv1kV11Slots):Sh3V2::SafeSlot(code[body+1])))return false;
 	const UINT16 slot=code[body+1];
 	const UINT32 next=pc+body*2+2;
 	const bool dynamic=Sh3V2::GlobalDynamic(op,relative);
@@ -672,7 +679,7 @@ static bool Cv1kC45ReleaseBranch(const UINT16 *code,unsigned body,unsigned avail
 		++cv1kV2Stats.c45BranchProtected;return false;
 	}
 	if(delayed && (body+1>=available || !(pc+body*2+2) ||
-		!Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled)))return false;
+		!Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled,cv1kV11Slots)))return false;
 	const INT32 target=INT32(body)+2+INT8(op);
 	// Forward branches cannot enter a backward-loop kernel.
 	if(INT8(op)>=0){++cv1kV2Stats.c45BranchAllowed;return true;}
@@ -919,7 +926,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		Cv1kDataDecode(v10Plan,code,available,0) && v10Plan.kind>=2;
 	if(v9)body=12;
 	if(v10)body=5;
-	while(!v9 && !v10 && body<available && Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled,cv1kV4BStatus) &&
+	while(!v9 && !v10 && body<available && Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled,cv1kV4BStatus,cv1kV11Stack) &&
 		Sh3V2::CompactEmitter::ResidentEligible(code,body+1,body+1)){
 		if((code[body]&0xf0ff)==0x4011){
 			if(!cv1kC45Kernel)break;
@@ -951,7 +958,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 			auto *target=Cv1kC4Find(Sh3V2::StaticTarget(op,pc+body*2));
 			if(target && ((op==0x8ff4 && target->v9Literal) ||
 				(op!=0x8ff4 && target->v10Copy)) &&
-				(!delayed || (body+1<available && Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled)))){
+				(!delayed || (body+1<available && Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled,cv1kV11Slots)))){
 				terminal=relaxed=v10Released=true;
 			}
 		}
@@ -990,6 +997,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
 	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
 	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;global.v8Fusion=cv1kV8Fusion;global.v10Literal=cv1kV10Literal;
+	global.v11Slots=cv1kV11Slots;global.v11Stack=cv1kV11Stack;
 	global.v4cReuse=cv1kV4CReuse||cv1kV4CStitch;global.v4cStitch=cv1kV4CStitch;
 	if(cv1kV4CProfiles)for(unsigned i=0;i<3;i++){
 		auto &p=cv1kV4CProfiles[cv1kC4Count*3+i];p={};global.v4cProfile[i]=&p.live;
@@ -999,7 +1007,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		global.sequentialReason=body==available?12:
 			(code[body]&0xf0ff)==0x4011?14:
 			Sh3V2::GlobalTerminal(code[body],cv1kC44Enabled)?13:
-			Sh3V2::GlobalCandidate(code[body],true,cv1kV4BStatus)?11:10;
+			Sh3V2::GlobalCandidate(code[body],true,cv1kV4BStatus,cv1kV11Stack)?11:10;
 	}
 	unsigned nDT=0;
 	// Only an included, guarded next instruction on the very same DATA
@@ -1083,6 +1091,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	if(v10)++cv1kV2Stats.v10CopyBuilt;
 	if(v10Released)++cv1kV2Stats.v10Release;
 	cv1kV2Stats.v8Pairs+=global.v8Pairs;cv1kV2Stats.v8Branches+=global.v8Branches;
+	cv1kV2Stats.v11SlotCount+=global.v11SlotCount;cv1kV2Stats.v11StackRuns+=global.v11StackRuns;cv1kV2Stats.v11StackWords+=global.v11StackWords;
 	if(cv1kV4BStatus)for(unsigned i=0;i<body;i++)if(Sh3V2::V4BStatus(code[i])){
 		++cv1kV2Stats.v4bBlocks;break;
 	}
@@ -1685,6 +1694,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		}
 		if(cv1kV9Literal)c.v9Calls=c.v9Rounds=c.v9Ops=0;
 		if(cv1kV10Copy)c.v10CopyCalls=c.v10CopyRounds=c.v10CopyOps=0;
+		if(cv1kV11Stack)c.vbr=m_vbr;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		if(cv1kV9Literal){
@@ -1709,6 +1719,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			const unsigned spent=unsigned(m_sh4_icount)-c.remaining;
 			m_pc=c.memory.pc;m_ppc=c.ppc;m_pr=c.memory.pr;m_macl=c.macl;
 			if(cv1kC42Enabled){m_mach=c.mach;m_gbr=c.gbr;}
+			if(cv1kV11Stack)m_vbr=c.vbr;
 			EAT(spent);
 			cv1kV2Stats.hits+=c.blocks;cv1kV2Stats.compactCalls+=c.blocks;
 			cv1kV2Stats.compactOps+=c.ops;cv1kNativeSpans+=c.blocks;

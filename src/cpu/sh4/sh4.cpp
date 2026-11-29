@@ -4674,6 +4674,9 @@ void Sh3Cv1kV2Report()
 		if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1K V9 literal: built %llu calls %llu rounds %llu ops %llu rejected %llu\n"),
 			(unsigned long long)s.v9Built,(unsigned long long)s.v9Calls,(unsigned long long)s.v9Rounds,
 			(unsigned long long)s.v9Ops,(unsigned long long)s.v9Rejects);
+		if(cv1kV11Slots||cv1kV11Stack)bprintf(PRINT_UI,
+			_T("CV1K V11 compiled: slots %llu stack runs %llu restore words %llu\n"),
+			(unsigned long long)s.v11SlotCount,(unsigned long long)s.v11StackRuns,(unsigned long long)s.v11StackWords);
 		if(cv1kV10Copy || cv1kV10Flow)bprintf(PRINT_UI,
 			_T("CV1K V10 copy: built %llu calls %llu rounds %llu ops %llu rejected %llu released %llu\n"),
 			(unsigned long long)s.v10CopyBuilt,(unsigned long long)s.v10CopyCalls,(unsigned long long)s.v10CopyRounds,
@@ -4919,6 +4922,9 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(cv1kV4CStitch)bprintf(PRINT_UI,_T("CV1000 SH3 V4C2: static edge stitching and deferred GPR writeback enabled\n"));
 	if(cv1kV4DLiterals)bprintf(PRINT_UI,_T("CV1000 SH3 V4D: trusted live PC-relative loads enabled\n"));
 	if(cv1kV8Fusion)bprintf(PRINT_UI,_T("CV1000 SH3 V8: pure pair and compare-branch fusion enabled\n"));
+	if(cv1kV11Slots||cv1kV11Stack)bprintf(PRINT_UI,
+		_T("CV1000 SH3 V11: extended arithmetic slots %u direct stack restore runs %u\n"),
+		unsigned(cv1kV11Slots),unsigned(cv1kV11Stack));
 
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));

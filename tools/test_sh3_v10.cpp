@@ -158,6 +158,7 @@ static void V10DefaultPolicy(){
 		"all explicit OFF");
 	puts("V10 Linux ARM64 default preset / explicit opt-out / dependencies PASS");
 }
+#ifndef SH3_V11_TEST
 int main(){
 	setvbuf(stdout,NULL,_IOLBF,0);
 	V10DefaultPolicy();
@@ -178,3 +179,4 @@ int main(){
 	setenv("FBNEO_CV1K_V10_FLOW","0",1);setenv("FBNEO_CV1K_V9_LITERAL","0",1);
 	return RunV4BTests();
 }
+#endif

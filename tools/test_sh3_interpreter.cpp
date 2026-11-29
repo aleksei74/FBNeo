@@ -56,7 +56,8 @@ static void Setup(unsigned mode,unsigned test) {
     // Historical fixtures must not inherit new production defaults.
     // Explicit settings in the V8/V9/V10 suites still take precedence.
     for(const char *name:{"FBNEO_CV1K_V8_FUSION","FBNEO_CV1K_V9_LITERAL",
-        "FBNEO_CV1K_V10_COPY","FBNEO_CV1K_V10_LITERAL","FBNEO_CV1K_V10_FLOW"})
+        "FBNEO_CV1K_V10_COPY","FBNEO_CV1K_V10_LITERAL","FBNEO_CV1K_V10_FLOW",
+        "FBNEO_CV1K_V11_SLOTS","FBNEO_CV1K_V11_STACK"})
         setenv(name,"0",0);
     // The standalone control is the interpreter, unless a V2 harness
     // or an explicitly selected environment asks for native execution.
