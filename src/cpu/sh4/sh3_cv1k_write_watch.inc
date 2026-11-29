@@ -5,7 +5,35 @@
 static constexpr unsigned Cv1kV2WatchLimit=254,Cv1kV2Opaque=255;
 static constexpr unsigned Cv1kV2WatchMapSize=(AM>>SH3_SHIFT)+1;
 static uintptr_t cv1kV2WatchPages[Cv1kV2WatchLimit];
-static uint64_t cv1kV2Generations[256];
+// C43: a 256-byte physical backing cell, indexed by the same
+// alias-aware page ID. The first 256 counters keep the old ABI.
+static constexpr unsigned Cv1kC43CellShift=8,Cv1kC43Cells=SH3_PAGE_SIZE>>Cv1kC43CellShift;
+static_assert(Cv1kC43Cells==256,"C43 emitter cell ABI");
+static uint64_t cv1kV2Generations[256+256*Cv1kC43Cells];
+static UINT8 cv1kC43CodeCells[256*Cv1kC43Cells];
+static bool cv1kC43FineWatch;
+static UINT8 *cv1kV2WatchStorage;
+static uint64_t cv1kC43PausedMap;
+static inline unsigned Cv1kC43Cell(unsigned id,unsigned off){
+	return id*Cv1kC43Cells+(off>>Cv1kC43CellShift);
+}
+static inline uint64_t *Cv1kC43Generation(unsigned id,unsigned off){
+	return cv1kV2Generations+256+Cv1kC43Cell(id,off);
+}
+static void Cv1kC43ClearCells(){
+	memset(cv1kV2Generations+256,0,sizeof(cv1kV2Generations)-256*sizeof(uint64_t));
+	memset(cv1kC43CodeCells,0,sizeof(cv1kC43CodeCells));
+	memset(cv1kC43CodeCells+255*Cv1kC43Cells,1,Cv1kC43Cells);
+}
+static void Cv1kC43MarkCode(unsigned id,UINT32 pc,unsigned bytes){
+	if(!cv1kC43FineWatch||!id||!bytes)return;
+	const unsigned off=pc&SH3_PAGEM;
+	// All compiled spans fit one source page. Sticky occupancy is
+	// conservative on retirement and is cleared only with code cache.
+	const unsigned first=Cv1kC43Cell(id,off);
+	const unsigned last=Cv1kC43Cell(id,off+bytes-1);
+	memset(cv1kC43CodeCells+first,1,last-first+1);
+}
 static uint64_t &cv1kV2OpaqueEpoch=cv1kV2Generations[Cv1kV2Opaque];
 static UINT8 *cv1kV2WriteWatch;
 static unsigned cv1kV2WatchCount;
@@ -49,6 +77,10 @@ static unsigned Cv1kV2WatchCode(const void *base){
 	if(cv1kV2ScratchRam && Cv1kV2RangesOverlap(a,SH3_PAGE_SIZE,cv1kV2ScratchRam,0x4000))
 		cv1kV2ScratchWatched=true;
 	cv1kV2Generations[cv1kV2WatchCount]=0;
+	if(cv1kC43FineWatch){
+		memset(Cv1kC43Generation(cv1kV2WatchCount,0),0,Cv1kC43Cells*sizeof(uint64_t));
+		memset(cv1kC43CodeCells+Cv1kC43Cell(cv1kV2WatchCount,0),0,Cv1kC43Cells);
+	}
 	Cv1kV2BindWritePage(cv1kV2WatchCount);return cv1kV2WatchCount;
 }
 static inline __attribute__((always_inline)) void Cv1kV2NoteWrite(UINT32 a,unsigned n){
@@ -62,7 +94,15 @@ static inline __attribute__((always_inline)) void Cv1kV2NoteWrite(UINT32 a,unsig
 		++cv1kV2OpaqueEpoch;return;
 	}
 	const unsigned id=cv1kV2WriteWatch[(a&AM)>>SH3_SHIFT];
-	if(id)++cv1kV2Generations[id];
+	if(id){
+		++cv1kV2Generations[id];
+		if(cv1kC43FineWatch && id!=Cv1kV2Opaque && n){
+			const unsigned off=a&SH3_PAGEM;
+			auto *first=Cv1kC43Generation(id,off);
+			auto *last=Cv1kC43Generation(id,off+n-1);
+			do{++*first++;}while(first<=last);
+		}
+	}
 }
 static inline void Cv1kV2NoteOpaqueWrite(){
 	if(cv1kV2WriteWatch)++cv1kV2OpaqueEpoch;
@@ -77,10 +117,12 @@ static void Cv1kV2SetTracked(unsigned i,bool tracked){
 }
 static void Cv1kV2WatchClear(){
 	cv1kV2WatchCount=0;cv1kV2ScratchWatched=false;++cv1kV2OpaqueEpoch;++cv1kV2MapVersion;++cv1kV2SliceEpoch;
-	if(cv1kV2WriteWatch)memset(cv1kV2WriteWatch,0,Cv1kV2WatchMapSize);
+	if(cv1kV2WatchStorage)memset(cv1kV2WatchStorage,0,Cv1kV2WatchMapSize);
+	Cv1kC43ClearCells();
 }
 static void Cv1kV2WatchReset(){
-	delete[] cv1kV2WriteWatch;cv1kV2WriteWatch=NULL;
+	delete[] cv1kV2WatchStorage;cv1kV2WatchStorage=cv1kV2WriteWatch=NULL;
+	cv1kC43FineWatch=false;Cv1kC43ClearCells();
 	cv1kV2WatchCount=0;cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
 	memset(cv1kV2Generations,0,sizeof(cv1kV2Generations));
 	++cv1kV2MapVersion;++cv1kV2SliceEpoch;cv1kV2VerifyAlways=true;
@@ -88,7 +130,22 @@ static void Cv1kV2WatchReset(){
 static void Cv1kV2WatchEnable(){
 	cv1kV2VerifyAlways=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_VERIFY_ALWAYS"),false);
 	if(!Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_WRITE_AUDIT"),true))return;
-	cv1kV2WriteWatch=new(std::nothrow) UINT8[Cv1kV2WatchMapSize]();
+	cv1kV2WriteWatch=cv1kV2WatchStorage=new(std::nothrow) UINT8[Cv1kV2WatchMapSize]();
+}
+// During an interpreter-only synchronous CPU frame, no native code
+// can execute. Restore ownership and force a fresh exact validation
+// fence before any subsequent native entry, even after raw writes.
+static void Cv1kC43PauseWatch(bool on){
+	if(on){
+		cv1kC43PausedMap=cv1kV2MapVersion;cv1kV2WriteWatch=NULL;return;
+	}
+	if(!cv1kV2WatchStorage || cv1kV2WriteWatch)return;
+	cv1kV2WriteWatch=cv1kV2WatchStorage;
+	if(cv1kC43PausedMap!=cv1kV2MapVersion){
+		memset(cv1kV2WriteWatch,0,Cv1kV2WatchMapSize);
+		for(unsigned i=1;i<=cv1kV2WatchCount;i++)Cv1kV2BindWritePage(i);
+	}
+	++cv1kV2OpaqueEpoch;++cv1kV2SliceEpoch;
 }
 static bool Cv1kV2TrustedCode(UINT32 pc,const UINT8 *base){
 	if(cv1kV2VerifyAlways || !cv1kV2WriteWatch || pc>=0xe0000000)return false;

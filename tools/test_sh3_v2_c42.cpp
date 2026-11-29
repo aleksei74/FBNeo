@@ -140,7 +140,9 @@ static void SnapshotCompare(){
 	}
 	puts("C42 exact snapshot compare: all lengths and differing positions PASS");
 }
+#ifndef SH3_V2_C43_TEST
 int main(int argc,char **argv){
+	setenv("FBNEO_CV1K_V2_C43","0",1); // historical C42 controls
 	setvbuf(stdout,NULL,_IOLBF,0);
 	if(argc>1 && (!strcmp(argv[1],"bench") || !strcmp(argv[1],"bench-default"))){
 		const unsigned mode=!strcmp(argv[1],"bench-default")?7:4;
@@ -180,3 +182,5 @@ int main(int argc,char **argv){
 	puts("C42 856 differential slice comparisons PASS");
 	return 0;
 }
+
+#endif

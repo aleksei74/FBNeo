@@ -163,7 +163,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42;
+	bool fastDT[64],trusted,paged,c42,fineWatch;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -180,7 +180,7 @@ class CompactEmitter {
 	uint32_t *p_;
 	uint8_t reg_[16];
 	uint16_t used_,dirty_;
-	bool sr_,writeSR_,extended_,audit_,repeat_,resident_;
+	bool sr_,writeSR_,extended_,audit_,repeat_,resident_,fineAudit_;
 	uint32_t pc_;
 	GlobalBuild *global_;
 	unsigned maps_;
@@ -347,9 +347,7 @@ class CompactEmitter {
 				// A resident region may contain any watched code span.
 				// Exit BEFORE a write to a watched/ambiguous backing page.
 				if(!global_){*p_++=0x12007208u;*p_++=0x53107d08u;}
-				LdrX(6,MemBase(),64);
-				*p_++=0x386868c8u;
-				*p_++=0x7100011fu;Guard(1,done);
+				ResidentStoreGuard(done);
 				*p_++=0x8b070231u;
 			}else{
 			*p_++=0x8b070231u; // add x17,x17,x7
@@ -385,11 +383,23 @@ class CompactEmitter {
 		}
 		return true;
 	}
-	void GlobalStore(unsigned size,unsigned value,unsigned done){
-		// ResolveAddress left w8 as the normalized page index.
+	void ResidentStoreGuard(unsigned done){
+		// ResolveAddress left w8 as normalized page index and w7 as
+		// aligned in-page offset (byte lane xor stays within a cell).
 		LdrX(6,MemBase(),64);
 		*p_++=0x386868c8u; // ldrb w8,[x6,x8]
-		*p_++=0x7100011fu;Guard(1,done);
+		if(global_ && global_->fineWatch){
+			uint32_t *clear=p_++;
+			*p_++=0x53185d08u; // lsl w8,w8,#8
+			*p_++=0x33083ce8u; // bfxil w8,w7,#8,#8
+			LdrX(6,MemBase(),280);
+			*p_++=0x386868c8u; // ldrb w8,[x6,x8]
+			*p_++=0x7100011fu;Guard(1,done);
+			*clear=0x34000008u|((uint32_t(p_-clear)&0x7ffffu)<<5);
+		}else{*p_++=0x7100011fu;Guard(1,done);}
+	}
+	void GlobalStore(unsigned size,unsigned value,unsigned done){
+		ResidentStoreGuard(done);
 		*p_++=0x8b070231u;
 		if(size==2){*p_++=0x13804006u|(value<<16)|(value<<5);value=6;}
 		*p_++=(size==0?0x39000220u:size==1?0x79000220u:0xb9000220u)|value;
@@ -527,13 +537,13 @@ class CompactEmitter {
 	}
 public:
 	explicit CompactEmitter(uint32_t *p):p_(p),reg_{},used_(0),dirty_(0),
-		sr_(false),writeSR_(false),extended_(false),audit_(false),repeat_(false),resident_(false),pc_(0),global_(NULL),maps_(0),mapReg_{31,31,31},codeReg_(31),sizeReg_(31),
+		sr_(false),writeSR_(false),extended_(false),audit_(false),repeat_(false),resident_(false),fineAudit_(false),pc_(0),global_(NULL),maps_(0),mapReg_{31,31,31},codeReg_(31),sizeReg_(31),
 		fix_{},idle_{},watch_{},fixCount_(0),idleCount_(0),watchCount_(0),entrySR_(NULL),failed_(false){}
 	uint32_t *End()const{return p_;}
 	bool Wide()const{return resident_||repeat_||__builtin_popcount(unsigned(used_))>7;}
-	bool Build(const uint16_t *ops,unsigned count,uint32_t pc=0,unsigned terminal=~0u,bool extended=false,bool audit=false,bool repeat=false){
+	bool Build(const uint16_t *ops,unsigned count,uint32_t pc=0,unsigned terminal=~0u,bool extended=false,bool audit=false,bool repeat=false,bool fineAudit=false){
 		if(!count||count>CompactMaxOps)return false;
-		extended_=extended;pc_=pc;audit_=audit;repeat_=repeat;
+		extended_=extended;pc_=pc;audit_=audit;repeat_=repeat;fineAudit_=fineAudit;
 		const bool branch=terminal<count;
 		const unsigned body=branch?terminal:count;
 		if(repeat_ && (!branch || Dynamic(ops[body]) || Call(ops[body]) ||
@@ -640,6 +650,16 @@ public:
 			*p_++=0xf86878d1u; // ldr x17,[x6,x8,lsl #3]
 			*p_++=0x91000631u; // add x17,x17,#1
 			*p_++=0xf82878d1u; // str x17,[x6,x8,lsl #3]
+			if(fineAudit_){
+				// Compact self-repeat stores may touch another body's
+				// code. Maintain its fine generation as well as coarse.
+				*p_++=0x53185d08u; // lsl w8,w8,#8
+				*p_++=0x33083e08u; // bfxil w8,w16,#8,#8
+				*p_++=0x11040108u; // add w8,w8,#256
+				*p_++=0xf86878d1u;
+				*p_++=0x91000631u;
+				*p_++=0xf82878d1u;
+			}
 			uint32_t *jump=p_++;B(jump,r.resume);
 		}
 		return true;

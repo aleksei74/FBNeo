@@ -50,6 +50,8 @@ struct Cv1kV2Stats {
 	UINT64 globalFence,globalCold,globalBudget,globalGuard,globalEager,globalSkipped,globalFull,globalDT,globalCooldown,globalMasked,globalReenabled;
 	UINT64 c41Negative,c41PageFull,c41DirectoryFull,c41Static,c41Dynamic,c41Sequential,c41Return,c41TrustedChecks,c41UnknownChecks,c41WarmVisits,c41EagerDeferred;
 	UINT64 c42Unsupported,c42Footprint,c42Limit,c42Terminal,c42Kernel,c42FastNegative,c42Samples,c42Tier3Built,c42Tier3Ops,c42ShortCompare;
+	UINT64 c43FineBlocks,c43CoarseBlocks,c43GenerationChecks,c43TokenChecks,c43BothChecks,c43AdmissionStopped;
+	UINT64 c43JitFrames,c43InterpFrames,c43BadWindows,c43Switches;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -124,7 +126,50 @@ static Cv1kC41Page **cv1kC41Pages;
 static Cv1kV2Slot *cv1kC41Slots;
 static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
 static unsigned cv1kC41FreeCount,cv1kC41PageCount;
-static bool cv1kC42Enabled;
+static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused;
+static unsigned cv1kC43PauseFrames,cv1kC43Window,cv1kC43TrialFrames,cv1kC43Backoff;
+static UINT64 cv1kC43LastGroups,cv1kC43LastOps,cv1kC43LastChecks;
+static UINT64 cv1kC43WindowGroups,cv1kC43WindowOps,cv1kC43WindowChecks;
+static void Cv1kC43ResetPolicy(){
+	cv1kC43Paused=false;cv1kC43PauseFrames=cv1kC43TrialFrames=0;
+	cv1kC43Backoff=240;cv1kC43Window=120;
+	cv1kC43LastGroups=cv1kC43LastOps=cv1kC43LastChecks=0;
+	cv1kC43WindowGroups=cv1kC43WindowOps=cv1kC43WindowChecks=0;
+}
+static bool Cv1kC43BadWindow(UINT64 groups,UINT64 ops,UINT64 checks,unsigned frames){
+	// Structural risk, not a claim of measured wall-clock speedup.
+	// Thresholds derived from C42's 120-frame logs across four games.
+	return groups>=UINT64(frames)*4000 && ops<groups*48 &&
+		(checks*4>=groups*3 || groups>=UINT64(frames)*8000);
+}
+static void Cv1kC43Frame(bool on){
+	if(!cv1kC43Auto)return;
+	if(on){
+		if(cv1kC43PauseFrames){
+			--cv1kC43PauseFrames;cv1kC43Paused=true;
+			Cv1kC43PauseWatch(true);++cv1kV2Stats.c43InterpFrames;
+		}else ++cv1kV2Stats.c43JitFrames;
+		return;
+	}
+	if(cv1kC43Paused){
+		Cv1kC43PauseWatch(false);cv1kC43Paused=false;
+		return;
+	}
+	if(++cv1kC43TrialFrames<cv1kC43Window)return;
+	const UINT64 groups=cv1kV2Stats.globalGroups-cv1kC43LastGroups;
+	const UINT64 ops=cv1kV2Stats.globalOps-cv1kC43LastOps;
+	const UINT64 checks=cv1kV2Stats.globalChecks-cv1kC43LastChecks;
+	cv1kC43LastGroups=cv1kV2Stats.globalGroups;
+	cv1kC43LastOps=cv1kV2Stats.globalOps;cv1kC43LastChecks=cv1kV2Stats.globalChecks;
+	cv1kC43WindowGroups=groups;cv1kC43WindowOps=ops;cv1kC43WindowChecks=checks;
+	if(Cv1kC43BadWindow(groups,ops,checks,cv1kC43TrialFrames)){
+		++cv1kV2Stats.c43BadWindows;++cv1kV2Stats.c43Switches;
+		cv1kC43PauseFrames=cv1kC43Backoff;
+		if(cv1kC43Backoff<1920)cv1kC43Backoff*=2;
+		cv1kC43Window=30;
+	}else{cv1kC43Backoff=240;cv1kC43Window=120;}
+	cv1kC43TrialFrames=0;
+}
 struct Cv1kC42HotExit {UINT32 pc;UINT16 op;UINT8 reason;UINT32 count,error;};
 static constexpr unsigned Cv1kC42HotSize=32;
 static Cv1kC42HotExit cv1kC42Hot[Cv1kC42HotSize];
@@ -177,6 +222,7 @@ static void Cv1kC4ResetCode(){
 }
 static void Cv1kC4FrameScope(bool on){
 	if(!cv1kC4Enabled||!cv1kC4FrameOption)return;
+	if(on!=cv1kC4InFrame)Cv1kC43Frame(on);
 	cv1kC4InFrame=on;++cv1kC4FrameEpoch;
 }
 static inline void Cv1kC4RefreshToken(){
@@ -234,6 +280,11 @@ static void Cv1kV2InvalidateAll(){
 	cv1kV2Code.Reset();cv1kV2Full=false;cv1kV2SampleAt=-1;
 	cv1kV2SampleClock=0;cv1kV2Random=0x957fea31u;
 	++cv1kV2Stats.resets;
+	if(cv1kC43Enabled){
+		cv1kC43TrialFrames=0;
+		cv1kC43LastGroups=cv1kV2Stats.globalGroups;
+		cv1kC43LastOps=cv1kV2Stats.globalOps;cv1kC43LastChecks=cv1kV2Stats.globalChecks;
+	}
 }
 static void Cv1kV2Reset(){
 	Cv1kC41Clear();delete[] cv1kC41Pages;cv1kC41Pages=NULL;
@@ -245,6 +296,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
+	cv1kC43Enabled=cv1kC43Auto=false;Cv1kC43ResetPolicy();
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
 	cv1kV2Code.Reset();cv1kV2Stats={};cv1kV2Full=false;
@@ -298,6 +350,12 @@ static bool Cv1kV2Enable(){
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C41"),true))Cv1kC41Enable();
 	cv1kC42Enabled=cv1kC41Pages && cv1kC4Enabled &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C42"),true);
+	cv1kC43Enabled=cv1kC42Enabled &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C43"),true);
+	cv1kC43FineWatch=cv1kC43Enabled &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_FINE_WATCH"),true);
+	cv1kC43Auto=cv1kC43Enabled && cv1kC4FrameOption &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_AUTO"),true);
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -458,7 +516,7 @@ static bool Cv1kV2Candidate(UINT16 op){
 	return (op&0xf0ff)!=0x4011 && (cv1kV2Blocks?Sh3V2::ExtendedCandidate(op):Sh3V2::Candidate(op));
 }
 static inline bool Cv1kV2Allowed(){
-	return m_cpu_type==CPU_TYPE_SH3 && !m_delay && !m_test_irq &&
+	return !cv1kC43Paused && m_cpu_type==CPU_TYPE_SH3 && !m_delay && !m_test_irq &&
 		!m_cpu_off && !sh3_end_run && m_sh4_icount>=INT32(Cv1kV2Minimum()) && !(m_pc&1);
 }
 static const UINT16 *Cv1kV2Source(UINT32 pc,unsigned &available){
@@ -560,8 +618,14 @@ static inline bool Cv1kC42Equal(const UINT16 *a,const UINT16 *b,unsigned n){
 static bool Cv1kC4Validate(Cv1kC4Block &d){
 	if(!d.active)return false;
 	const uint64_t gen=*d.stamp.liveGeneration;
-	if(d.stamp.token==Cv1kC4BlockToken(d) && d.stamp.generation==gen)return true;
+	const bool tokenOK=d.stamp.token==Cv1kC4BlockToken(d),genOK=d.stamp.generation==gen;
+	if(tokenOK && genOK)return true;
 	++cv1kV2Stats.globalChecks;
+	if(cv1kC43Enabled){
+		if(tokenOK)++cv1kV2Stats.c43GenerationChecks;
+		else if(genOK)++cv1kV2Stats.c43TokenChecks;
+		else ++cv1kV2Stats.c43BothChecks;
+	}
 	if(cv1kC41Pages){
 		if(d.trusted)++cv1kV2Stats.c41TrustedChecks;else ++cv1kV2Stats.c41UnknownChecks;
 	}
@@ -610,11 +674,14 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	auto &d=cv1kC4Blocks[cv1kC4Count];d={};
 	d.pc=pc;d.count=count;d.body=body;d.source=code;d.watch=watch;
 	d.mapVersion=cv1kV2MapVersion;d.stamp.liveGeneration=&cv1kV2Generations[watch];
+	const unsigned cellOff=pc&SH3_PAGEM;
+	if(cv1kC43FineWatch && (cellOff>>8)==((cellOff+count*2-1)>>8))
+		d.stamp.liveGeneration=Cv1kC43Generation(watch,cellOff);
 	d.trusted=Cv1kV2TrustedCode(pc,MemMapF[(pc&AM)>>SH3_SHIFT]);
 	memcpy(d.ops,code,count*sizeof(UINT16));
 	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
 	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;global.paged=cv1kC41Pages!=NULL;
-	global.c42=cv1kC42Enabled;
+	global.c42=cv1kC42Enabled;global.fineWatch=cv1kC43FineWatch;
 	if(cv1kC42Enabled && !terminal){
 		// Classify the actual reason the emitter could not extend.
 		global.sequentialReason=body==available?12:
@@ -643,6 +710,11 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	d.edges=global.count;
 	for(unsigned i=0;i<d.edges;i++)
 		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0};
+	Cv1kC43MarkCode(watch,pc,count*2);
+	if(cv1kC43FineWatch){
+		if(d.stamp.liveGeneration==&cv1kV2Generations[watch])++cv1kV2Stats.c43CoarseBlocks;
+		else ++cv1kV2Stats.c43FineBlocks;
+	}
 	d.active=true;if(!d.trusted)++cv1kC4Unknown;
 	const unsigned globalID=++cv1kC4Count;
 	auto &b=cv1kV2Table[id-1];b={};
@@ -703,7 +775,7 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 	if(cv1kV2RepeatOnly && !repeat){Cv1kV2Reject(learn);return;}
 	if(cv1kV2Compact){
 		Sh3V2::CompactEmitter emit(words);
-		if(emit.Build(code,n,pc,body,cv1kV2Blocks,cv1kV2WriteWatch!=NULL,repeat)){
+		if(emit.Build(code,n,pc,body,cv1kV2Blocks,cv1kV2WriteWatch!=NULL,repeat,cv1kC43FineWatch)){
 			wordCount=emit.End()-words;kind=emit.Wide()?2:1;
 		}
 	}
@@ -736,6 +808,12 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 	b.body=body;b.extra=terminal?Sh3V2::ExtraCycles(code[body]):0;b.longRead=0;
 	b.repeat=repeat;b.writes=0;b.link=0;b.region=0;b.global=0;b.regionMember=0;b.regionTried=~uint64_t(0);
 	b.watch=Cv1kV2WatchCode(MemMapF[(pc&AM)>>SH3_SHIFT]);
+	// If a published fallback span cannot be tracked, disable fine
+	// admission for its host page conservatively via the existing
+	// opaque contract. In C43 the global path has a watch already;
+	// a legacy allocation must succeed before it can be used.
+	if(cv1kC43FineWatch && !b.watch){Cv1kV2Reject(learn);return;}
+	Cv1kC43MarkCode(b.watch,pc,n*2);
 	b.generation=b.watch?cv1kV2Generations[b.watch]:0;
 	b.opaqueEpoch=cv1kV2OpaqueEpoch;b.sliceEpoch=cv1kV2SliceEpoch;
 	bool extended=terminal;
@@ -756,7 +834,15 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 	else ++cv1kV2Stats.legacyBuilt;
 	++cv1kV2Stats.built;++cv1kNativeBuilt;
 }
+static inline bool Cv1kC43AdmissionClosed(){
+	return cv1kC43Enabled && (!cv1kC41FreeCount || cv1kC4Count>=Cv1kC4MaxBlocks);
+}
+static inline unsigned Cv1kC43Heat(unsigned normal){
+	if(!cv1kC43Enabled)return normal;
+	return cv1kC41FreeCount<=512?16:cv1kC41FreeCount<=2048?8:normal;
+}
 static __attribute__((noinline,cold)) void Cv1kV2Observe(UINT32 pc){
+	if(Cv1kC43AdmissionClosed()){++cv1kV2Stats.c43AdmissionStopped;return;}
 	if(cv1kV2Full || !cv1kV2Fast || !Cv1kV2Allowed() || (cv1kC4Enabled?Cv1kV2FindRaw(pc):Cv1kV2Find(pc)))return;
 	++cv1kV2Stats.samples;++cv1kV2Stats.probes;
 	unsigned available;
@@ -771,8 +857,9 @@ static __attribute__((noinline,cold)) void Cv1kV2Observe(UINT32 pc){
 	if(cv1kC41Pages){
 		auto *policy=Cv1kC41Policy(pc);if(!policy)return;
 		if(*policy==255){++cv1kV2Stats.c41Negative;return;}
-		if(*policy<Cv1kV2Hot)++*policy;
-		if(*policy<Cv1kV2Hot){++cv1kNativeMisses;return;}
+		const unsigned hot=Cv1kC43Heat(Cv1kV2Hot);
+		if(*policy<hot)++*policy;
+		if(*policy<hot){++cv1kNativeMisses;return;}
 		l={pc,sh3FetchMapEpoch,first,Cv1kV2Hot,0};
 		Cv1kV2Compile(pc,code,available,l);return;
 	}
@@ -1104,6 +1191,7 @@ static __attribute__((noinline)) unsigned Cv1kC3Run(UINT32 pc,Cv1kV2Entry &b){
 // Compile the actually reached successor (or a bounded known static
 // frontier), without waiting for another sparse sampling hit.
 static __attribute__((noinline,cold)) bool Cv1kC4Eager(UINT32 pc){
+	if(Cv1kC43AdmissionClosed()){++cv1kV2Stats.c43AdmissionStopped;return false;}
 	if(!cv1kC4EagerBudget || cv1kV2Full || cv1kC4Count>=Cv1kC4MaxBlocks || Cv1kV2FindRaw(pc))return false;
 	if(cv1kC41Pages){
 		const auto *p=Cv1kC41Get(pc);
@@ -1119,7 +1207,8 @@ static __attribute__((noinline,cold)) bool Cv1kC4Eager(UINT32 pc){
 	if(cv1kC41Pages){
 		auto *policy=Cv1kC41Policy(pc);if(!policy)return false;
 		if(*policy==255){++cv1kV2Stats.c41Negative;return false;}
-		if(*policy<2){++*policy;if(*policy<2){++cv1kV2Stats.c41EagerDeferred;return false;}}
+		const unsigned hot=Cv1kC43Heat(2);
+		if(*policy<hot){++*policy;if(*policy<hot){++cv1kV2Stats.c41EagerDeferred;return false;}}
 	}else if(l.pc==pc && l.epoch==sh3FetchMapEpoch && l.first==code[0] && l.rejected)return false;
 	--cv1kC4EagerBudget;
 	l={pc,sh3FetchMapEpoch,code[0],Cv1kV2Hot,0};
@@ -1223,7 +1312,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		c.memory={MemMapR,MemMapRL,MemMapW,NULL,0,1,pc,idle,cv1kIdleAddress,m_pr,
 			cv1kV2WriteWatch,cv1kV2Generations};
 		c.remaining=m_sh4_icount;c.ppc=m_ppc;c.token=cv1kC4Token;
-		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;c.mach=m_mach;
+		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;c.mach=m_mach;c.fineWatch=cv1kC43CodeCells;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		++groups;++cv1kV2Stats.globalGroups;cv1kV2Stats.globalBlocks+=c.blocks;cv1kV2Stats.globalOps+=c.ops;
@@ -1334,7 +1423,7 @@ static inline __attribute__((always_inline)) void Cv1kV2SliceSample(){
 	// One time-stratified backward-miss sample per slice, plus a
 	// low-rate entry sample. No RMW on ordinary backward misses.
 	cv1kV2SampleAt=-1;
-	if(cv1kV2Full || m_sh4_icount<INT32(Cv1kV2Minimum()))return;
+	if(Cv1kC43AdmissionClosed() || cv1kV2Full || m_sh4_icount<INT32(Cv1kV2Minimum()))return;
 	UINT32 r=cv1kV2Random;r^=r<<13;r^=r>>17;r^=r<<5;cv1kV2Random=r;
 	cv1kV2SampleAt=INT32((UINT64(r)*UINT32(m_sh4_icount))>>32);
 	if(!(++cv1kV2SampleClock&15u))Cv1kV2Observe(m_pc);

@@ -4661,6 +4661,17 @@ void Sh3Cv1kV2Report()
 				h.pc,unsigned(h.op),unsigned(h.reason),h.count,h.error);
 		}
 	}
+	if(cv1kC43Enabled){
+		bprintf(PRINT_UI,_T("CV1K C43 watch: fine %llu coarse %llu generation %llu token %llu both %llu admission_stopped %llu\n"),
+			(unsigned long long)s.c43FineBlocks,(unsigned long long)s.c43CoarseBlocks,
+			(unsigned long long)s.c43GenerationChecks,(unsigned long long)s.c43TokenChecks,
+			(unsigned long long)s.c43BothChecks,(unsigned long long)s.c43AdmissionStopped);
+		bprintf(PRINT_UI,_T("CV1K C43 auto: jitframes %llu interpframes %llu badwindows %llu switches %llu pauseleft %u trial %u window %u lastgroups %llu lastops %llu lastchecks %llu\n"),
+			(unsigned long long)s.c43JitFrames,(unsigned long long)s.c43InterpFrames,
+			(unsigned long long)s.c43BadWindows,(unsigned long long)s.c43Switches,
+			cv1kC43PauseFrames,cv1kC43TrialFrames,cv1kC43Window,
+			(unsigned long long)cv1kC43WindowGroups,(unsigned long long)cv1kC43WindowOps,(unsigned long long)cv1kC43WindowChecks);
+	}
 #endif
 }
 
@@ -4779,7 +4790,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?_T("enabled (stage C-4.2, extended arithmetic and cold exits)"):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?_T("enabled (stage C-4.3, regression recovery)"):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
@@ -4804,6 +4815,8 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
 	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
+	if(cv1kC43Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.3 recovery: fine write watch %s, adaptive interpreter %s, bounded cache admission\n"),
+		cv1kC43FineWatch?_T("256-byte cells"):_T("disabled"),cv1kC43Auto?_T("enabled"):_T("disabled"));
 	if(cv1kV2RepeatOnly)bprintf(PRINT_UI,_T("CV1000 SH3 V2 self-repeat only: enabled\\n"));
 #endif
 	const char *interpLoops=getenv("FBNEO_CV1K_INTERP_LOOPS");
@@ -5313,7 +5326,7 @@ static int Sh3Run_timerhack(int cycles)
 		if(cv1kDispatch8Enabled)return Sh3Run_timerhack_batch<false,true,true>(cycles);
 		if(cv1kFlowEnabled){
 #if SH3_NATIVE_V2
-			if(cv1kV2Enabled){
+			if(cv1kV2Enabled && !cv1kC43Paused){
 				if(cv1kC41Pages){
 					if(cv1kV2RepeatOnly)
 						return Sh3Run_timerhack_batch<false,true,false,true,true,true,false,false,true,true,true>(cycles);
