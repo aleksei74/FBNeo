@@ -108,7 +108,9 @@ static void EarlyPolicy(){
 	Sh3Cv1kFrameFence(false);
 	puts("C44 conservative early evaluation PASS");
 }
+#ifndef SH3_V2_C45_TEST
 int main(){
+	setenv("FBNEO_CV1K_V2_C45","0",1);
 	setvbuf(stdout,NULL,_IOLBF,0);
 	RelativeEncodings();OddAndGuard();
 	const auto a=RelativeChain(0,false);
@@ -128,3 +130,5 @@ int main(){
 	puts("C44 all relative, existing branch and watch regression tests PASS");
 	return 0;
 }
+
+#endif

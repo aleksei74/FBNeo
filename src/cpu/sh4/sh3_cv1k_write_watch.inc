@@ -44,6 +44,71 @@ static UINT32 cv1kV2TrustedRamSize;
 static uintptr_t cv1kV2ScratchRam;
 static bool cv1kV2ScratchWatched;
 static bool cv1kV2VerifyAlways;
+// C45: exact physical backing snapshots at the existing synchronous
+// frame fence. Sparse, allocated only for registered full-size pages.
+// Separate ROM/RAM classification, never trust a checksum collision.
+struct Cv1kC45Shadow {
+	uint64_t map;
+	UINT8 kind,marked[Cv1kC43Cells];
+	UINT8 bytes[SH3_PAGE_SIZE];
+};
+static Cv1kC45Shadow *cv1kC45Shadow[256];
+static bool cv1kC45Ram,cv1kC45Rom;
+static uint64_t cv1kC45Scans,cv1kC45CellsScanned,cv1kC45CellsChanged,cv1kC45RomCells,cv1kC45RamCells;
+static void Cv1kC45ClearShadow(){
+	for(auto &p:cv1kC45Shadow){delete p;p=NULL;}
+}
+static unsigned Cv1kC45Mark(unsigned id,UINT32 pc,unsigned bytes,bool trusted){
+	if(!trusted || !cv1kC43FineWatch || !id || !bytes || !cv1kV2WriteWatch)return 0;
+	const UINT32 page=(pc&AM)&~SH3_PAGEM;
+	const uintptr_t base=cv1kV2WatchPages[id-1];
+	const bool rom=page<0x400000 && cv1kV2TrustedRom &&
+		base==(uintptr_t)(cv1kV2TrustedRom+page);
+	if(rom?!cv1kC45Rom:!cv1kC45Ram)return 0;
+	if(!rom && (!cv1kV2TrustedRam || page<0xc000000 || page>=0xd000000 ||
+		base!=(uintptr_t)(cv1kV2TrustedRam+((page-0xc000000)&(cv1kV2TrustedRamSize-1)))))return 0;
+	auto *&shadow=cv1kC45Shadow[id];
+	if(shadow && shadow->map!=cv1kV2MapVersion){delete shadow;shadow=NULL;}
+	if(!shadow){
+		shadow=new(std::nothrow) Cv1kC45Shadow;
+		if(!shadow)return 0; // old exact per-block fence
+		shadow->map=cv1kV2MapVersion;shadow->kind=rom?2:1;
+		memset(shadow->marked,0,sizeof(shadow->marked));
+	}
+	const unsigned first=(pc&SH3_PAGEM)>>8,last=((pc&SH3_PAGEM)+bytes-1)>>8;
+	for(unsigned i=first;i<=last;i++)if(!shadow->marked[i]){
+		memcpy(shadow->bytes+i*256,(const void*)(base+i*256),256);
+		shadow->marked[i]=1;
+		if(rom)++cv1kC45RomCells;else ++cv1kC45RamCells;
+	}
+	return shadow->kind;
+}
+static void Cv1kC45Scan(){
+	if(!cv1kV2WriteWatch || (!cv1kC45Ram&&!cv1kC45Rom))return;
+	++cv1kC45Scans;
+	for(unsigned id=1;id<=cv1kV2WatchCount;id++){
+		auto *p=cv1kC45Shadow[id];
+		// Never dereference a stale backing after a remap or trust revocation.
+		if(!p || p->map!=cv1kV2MapVersion)continue;
+		const UINT8 *base=(const UINT8*)cv1kV2WatchPages[id-1];
+		bool changed=false;
+		for(unsigned lo=0;lo<Cv1kC43Cells;){
+			if(!p->marked[lo]){++lo;continue;}
+			unsigned hi=lo+1;
+			while(hi<Cv1kC43Cells && p->marked[hi])++hi;
+			cv1kC45CellsScanned+=hi-lo;
+			// Coalesce contiguous code cells; split only a changed run.
+			if(memcmp(p->bytes+lo*256,base+lo*256,(hi-lo)*256)){
+				for(unsigned i=lo;i<hi;i++)if(memcmp(p->bytes+i*256,base+i*256,256)){
+					memcpy(p->bytes+i*256,base+i*256,256);
+					++*Cv1kC43Generation(id,i*256);++cv1kC45CellsChanged;changed=true;
+				}
+			}
+			lo=hi;
+		}
+		if(changed)++cv1kV2Generations[id]; // cross-cell code spans
+	}
+}
 static bool Cv1kV2RangesOverlap(uintptr_t a,size_t n,uintptr_t b,size_t m){
 	return a<=b?b-a<n:a-b<m;
 }
@@ -116,11 +181,14 @@ static void Cv1kV2SetTracked(unsigned i,bool tracked){
 	Cv1kV2NoteOpaqueWrite();
 }
 static void Cv1kV2WatchClear(){
+	Cv1kC45ClearShadow();
 	cv1kV2WatchCount=0;cv1kV2ScratchWatched=false;++cv1kV2OpaqueEpoch;++cv1kV2MapVersion;++cv1kV2SliceEpoch;
 	if(cv1kV2WatchStorage)memset(cv1kV2WatchStorage,0,Cv1kV2WatchMapSize);
 	Cv1kC43ClearCells();
 }
 static void Cv1kV2WatchReset(){
+	Cv1kC45ClearShadow();cv1kC45Ram=cv1kC45Rom=false;
+	cv1kC45Scans=cv1kC45CellsScanned=cv1kC45CellsChanged=cv1kC45RomCells=cv1kC45RamCells=0;
 	delete[] cv1kV2WatchStorage;cv1kV2WatchStorage=cv1kV2WriteWatch=NULL;
 	cv1kC43FineWatch=false;Cv1kC43ClearCells();
 	cv1kV2WatchCount=0;cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;

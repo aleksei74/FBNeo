@@ -175,7 +175,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch,c44;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -806,7 +806,8 @@ public:
 		if(global){
 			stampLoad=p_++; // ldr x17, literal address of pinned stamp
 			*p_++=0xa9401e26u; // ldp x6,x7,[x17]
-			if(global->trusted)*p_++=0xeb1400dfu; // cmp x6,x20 (trusted fence)
+			if(global->frameToken){LdrX(8,MemBase(),288);*p_++=0xeb0800dfu;}
+			else if(global->trusted)*p_++=0xeb1400dfu; // cmp x6,x20 (trusted fence)
 			else{LdrX(8,MemBase(),264);*p_++=0xeb0800dfu;} // invocation-local unknown backing
 			epochMiss=p_++;
 			LdrX(17,17,16);LdrX(17,17,0);

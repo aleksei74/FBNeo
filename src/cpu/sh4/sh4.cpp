@@ -4675,6 +4675,15 @@ void Sh3Cv1kV2Report()
 	if(cv1kC44Enabled)bprintf(PRINT_UI,_T("CV1K C44 relative: built %llu calls %llu earlychecks %llu earlyswitches %llu\n"),
 		(unsigned long long)s.c44Relative,(unsigned long long)s.c44Calls,
 		(unsigned long long)s.c44EarlyChecks,(unsigned long long)s.c44EarlySwitches);
+	if(cv1kC45Enabled){
+		bprintf(PRINT_UI,_T("CV1K C45 coherent: ramblocks %llu romblocks %llu ramcells %llu romcells %llu scans %llu cells %llu changed %llu\n"),
+			(unsigned long long)s.c45RamBlocks,(unsigned long long)s.c45RomBlocks,
+			(unsigned long long)cv1kC45RamCells,(unsigned long long)cv1kC45RomCells,
+			(unsigned long long)cv1kC45Scans,(unsigned long long)cv1kC45CellsScanned,(unsigned long long)cv1kC45CellsChanged);
+		bprintf(PRINT_UI,_T("CV1K C45 kernels: cmp_allowed %llu cmp_protected %llu branch_allowed %llu branch_protected %llu\n"),
+			(unsigned long long)s.c45CmpAllowed,(unsigned long long)s.c45CmpProtected,
+			(unsigned long long)s.c45BranchAllowed,(unsigned long long)s.c45BranchProtected);
+	}
 #endif
 }
 
@@ -4793,7 +4802,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?_T("enabled (stage C-4.4, relative branches and early guard)"):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?(cv1kC45Enabled?_T("enabled (stage C-4.5, coherent code fences and kernel classification)"):_T("enabled (stage C-4.4, relative branches and early guard)")):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
@@ -4818,6 +4827,8 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
 	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
+	if(cv1kC45Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.5: exact scoped backing snapshots RAM %s ROM %s, kernel classification %s\n"),
+		cv1kC45Ram?_T("enabled"):_T("disabled"),cv1kC45Rom?_T("enabled"):_T("disabled"),cv1kC45Kernel?_T("enabled"):_T("disabled"));
 	if(cv1kC44Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.4: BRAF/BSRF native edges, conservative early fallback %s\n"),cv1kC44Early?_T("enabled"):_T("disabled"));
 	if(cv1kC43Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.3 recovery: fine write watch %s, adaptive interpreter %s, bounded cache admission\n"),
 		cv1kC43FineWatch?_T("256-byte cells"):_T("disabled"),cv1kC43Auto?_T("enabled"):_T("disabled"));
