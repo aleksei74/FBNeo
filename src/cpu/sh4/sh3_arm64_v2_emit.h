@@ -200,6 +200,18 @@ inline bool SlotWritesEA(uint16_t op){
 		!((op>>12)==6&&(op&15)>=4);
 }
 struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
+// A V13 region is a single-entry, read-only static cycle. Every
+// member is an existing coherent C4 block with its own pinned stamp.
+struct V13Member {
+	const uint16_t *ops; const GlobalStamp *stamp;
+	uint32_t pc,next;
+	unsigned count,body;
+	bool fastDT[64];
+};
+struct V13Build {
+	uint32_t *fallback[2];unsigned fallbackCount;
+	unsigned bindings,lapOps,lapCycles,lapBlocks;
+};
 // Optional per-edge diagnostics. Only the emulation thread writes
 // mode and counters, and code cache reset discards the pinned entries.
 struct V4CEdgeProfile {uint64_t count[3];uint32_t mode;};
@@ -260,6 +272,7 @@ class CompactEmitter {
 	LiteralFixup literal_[CompactMaxOps];unsigned literalCount_=0;
 	uint32_t *entrySR_;
 	bool failed_;
+	bool v13Region_=false;
 	static uint32_t Mov(unsigned d,unsigned s){return 0x2a0003e0u|(s<<16)|d;}
 	unsigned R(unsigned g){return reg_[g];}
 	unsigned W(unsigned g){dirty_|=1u<<g;return reg_[g];}
@@ -328,8 +341,8 @@ class CompactEmitter {
 		if(mapBase==31){LdrX(17,MemBase(),8*map);mapBase=17;}
 		*p_++=0xf8687800u|(mapBase<<5)|17; // ldr x17,[xMap,x8,lsl #3]
 		*p_++=0xf100223fu; // handler < 8
-		if((extended_ && !store && size==2) ||
-			(global_ && global_->c48Port && store && !size)){
+		if(!v13Region_ && ((extended_ && !store && size==2) ||
+			(global_ && global_->c48Port && store && !size))){
 			// Only long reads and explicitly registered internal byte
 			// stores can take the out-of-line handler rescue.
 			if(idleCount_>=CompactMaxOps){failed_=true;return;}
@@ -771,6 +784,197 @@ public:
 			}else mask|=Footprint(ops[i]);
 		}
 		return __builtin_popcount(mask&~ResidentHotMask)<=7;
+	}
+	// Only operations with no callbacks or code mutations. The
+	// first tier deliberately excludes stores, stack/system restore,
+	// memory RMW, SR bank changes, and device rescue calls. The live
+	// read-map/alignment/P4 guards are retained for every load.
+	static bool V13Op(uint16_t op,bool slot=false){
+		const unsigned top=op>>12,hi=op>>8,f=op&15,key=op&0xf0ff;
+		if(slot)return (SafeSlot(op)||V11Slot(op)||Tier3Candidate(op)) &&
+			!MemoryOp(op)&&!Tier2Memory(op)&&!IsDT(op)&&!PcRelative(op)&&
+			!V4BStatus(op)&&GlobalSafeSlot(op,true,true);
+		if(MemoryOp(op))return top==5||top==6;
+		if(Tier2Memory(op))return hi==0x84||hi==0x85||
+			(top==0&&f>=12&&f<=14)||(hi>=0xc4&&hi<=0xc6);
+		if(V4BStatus(op)||V11Stack(op)||key==0x401e)return false;
+		return GlobalCandidate(op,true,false,false);
+	}
+	static bool V13Mask(const uint16_t *ops,unsigned count,unsigned body,unsigned &mask){
+		if(!count||count>16||body>count)return false;
+		if(body<count){
+			const auto op=ops[body];
+			if(!Conditional(op)&&(op>>12)!=10)return false;
+			if(count!=body+1+unsigned(Delayed(op)) ||
+				(Delayed(op)&&!V13Op(ops[body+1],true)))return false;
+		}
+		for(unsigned i=0;i<count;i++){
+			if(i==body)continue;
+			if(!V13Op(ops[i],i>body))return false;
+			mask|=Footprint(ops[i]);
+		}
+		// w15 is reserved for completed lap count. All other ABI
+		// registers keep their resident assignments.
+		return __builtin_popcount(mask&~ResidentHotMask)<=6;
+	}
+	// Build one layout across 2..4 distinct blocks, at most 48 ops.
+	// No guest write/callback can change a validated stamp within
+	// this invocation. A full lap needs one budget gate; exits
+	// commit exactly the executed prefix and the union of bindings.
+	bool BuildV13Loop(const V13Member *m,unsigned n,V13Build &out){
+		if(n<2||n>4)return false;
+		unsigned mask=0,total=0,worst=0,lapOps=0,lapCost=0;
+		unsigned prefix[4][17]={},opBefore[4]={},costBefore[4]={};
+		bool hotTaken[4]={};uint32_t other[4]={};
+		for(unsigned k=0;k<n;k++){
+			const auto &b=m[k];
+			if(!b.stamp||b.pc&1||b.next!=m[(k+1)%n].pc||!V13Mask(b.ops,b.count,b.body,mask))return false;
+			for(unsigned j=0;j<k;j++)if(m[j].pc==b.pc)return false;
+			total+=b.count;if(total>48)return false;
+			for(unsigned i=0;i<b.body;i++)prefix[k][i+1]=prefix[k][i]+GlobalExtra(b.ops[i],true);
+			const bool term=b.body<b.count;
+			const auto op=term?b.ops[b.body]:0;
+			const uint32_t next=b.pc+2*(b.body+1),target=term?StaticTarget(op,next-2):b.pc+2*b.count;
+			const unsigned takenCost=b.count+prefix[k][b.body]+(term?ExtraCycles(op):0)+
+				(term&&Delayed(op)?GlobalExtra(b.ops[b.body+1],true):0);
+			const unsigned fallCost=b.body+1+prefix[k][b.body];
+			hotTaken[k]=b.next==target;
+			if(!hotTaken[k]&&(!term||!Conditional(op)||b.next!=next))return false;
+			other[k]=hotTaken[k]?next:target;
+			opBefore[k]=lapOps;costBefore[k]=lapCost;
+			lapOps+=hotTaken[k]?b.count:b.body+1;
+			lapCost+=hotTaken[k]?takenCost:fallCost;
+			// Prefix uses the actual selected path, and must also
+			// cover any alternate (longer) terminal outcome.
+			const unsigned pathMax=costBefore[k]+(term&&Conditional(op)?(takenCost>fallCost?takenCost:fallCost):takenCost);
+			if(pathMax>worst)worst=pathMax;
+		}
+		if(!lapCost||worst>255||!mask)return false;
+		resident_=extended_=v13Region_=true;used_=mask;
+		GlobalBuild g={};g.c42=true;g.paged=true;global_=&g;
+		out={};out.bindings=__builtin_popcount(mask&~ResidentHotMask);
+		out.lapOps=lapOps;out.lapCycles=lapCost;out.lapBlocks=n;
+		auto store=[&](unsigned r,unsigned base,unsigned off){*p_++=0xb9000000u|((off/4)<<10)|(base<<5)|r;};
+		auto flush=[&](){
+			// Even not-yet-written members have initialized bindings.
+			// On side/guard exits, writing these unchanged values is safe.
+			for(unsigned i=0;i<16;i++)if((used_&~ResidentHotMask)&(1u<<i))store(R(i),19,i*4);
+		};
+		auto debit=[&](unsigned ops,unsigned cycles,unsigned blocks){
+			if(ops)*p_++=0x11000063u|(ops<<10);
+			if(cycles)*p_++=0x510003bdu|(cycles<<10);
+			if(blocks)*p_++=0x11000084u|(blocks<<10);
+		};
+		auto increment=[&](unsigned off){
+			LdrW(6,22,off);*p_++=0x110004c6u;store(6,22,off);
+		};
+		auto tally=[&](){
+			LdrW(6,22,424);*p_++=0x0b0f00c6u;store(6,22,424);
+		};
+		auto cold=[&](uint32_t target,unsigned reason){
+			Imm32(16,target);Imm(6,reason);store(6,22,248);*p_++=0xd65f03c0u;
+		};
+		auto fallback=[&](){
+			out.fallback[out.fallbackCount++]=p_;*p_++=0x14000001u;
+		};
+		auto sideEdge=[&](uint32_t target){
+			// Reuse the exact dynamic directory instead of manufacturing
+			// new persistent side links. Ordinary target entry checks
+			// its own token/generation and budget. No C++ trip on hit.
+			Imm32(16,target);
+			*p_++=0x53107e08u;LdrX(17,22,240);
+			*p_++=0x8b080e31u;LdrX(17,17,0);
+			auto *noPage=p_++;
+			*p_++=0x53013e08u;*p_++=0x8b080e31u;LdrX(17,17,0);
+			auto *noEntry=p_++;*p_++=0xd61f0220u;
+			for(auto *b:{noPage,noEntry})*b=0xb4000011u|((uint32_t(p_-b)&0x7ffffu)<<5);
+			cold(target,5);
+		};
+		*p_++=0xd50324dfu;
+		uint32_t *stamps[4],*miss[8];
+		for(unsigned k=0;k<n;k++){
+			stamps[k]=p_++;*p_++=0xa9401e26u; // pinned token and generation
+			*p_++=0xeb1400dfu;miss[k*2]=p_++; // cmp x6,x20 (coherent token)
+			LdrX(17,17,16);LdrX(17,17,0);*p_++=0xeb1100ffu;miss[k*2+1]=p_++;
+		}
+		increment(420);Imm(15,0);
+		for(unsigned i=0,h=9;i<16;i++){
+			if(i<5)reg_[i]=23+i;
+			else if(i==15)reg_[i]=28;
+			else if(used_&(1u<<i)){reg_[i]=h++;LdrW(reg_[i],19,i*4);}
+		}
+		uint32_t *loop=p_;
+		*p_++=0x710003bfu|(worst<<10);auto *budget=p_++;
+		struct Exit {uint32_t *at;unsigned cond,k,ops,cycles;uint32_t pc,ppc;bool takenAlt;};
+		Exit sides[4]={};unsigned ns=0,firstFix[5]={};
+		for(unsigned k=0;k<n;k++){
+			const auto &b=m[k];pc_=b.pc;firstFix[k]=fixCount_;
+			memcpy(g.fastDT,b.fastDT,sizeof(g.fastDT));
+			for(unsigned i=0;i<b.body;i++)if(!Emit(b.ops[i],i))return false;
+			if(b.body==b.count){Imm32(1,b.next);continue;}
+			const uint16_t op=b.ops[b.body];const uint32_t next=b.pc+2*(b.body+1),target=StaticTarget(op,next-2);
+			const unsigned takenCost=b.count+prefix[k][b.body]+ExtraCycles(op)+
+				(Delayed(op)?GlobalExtra(b.ops[b.body+1],true):0);
+			const unsigned fallCost=b.body+1+prefix[k][b.body];
+			if(Conditional(op)){
+				*p_++=0x720000bfu; // decide T before the slot
+				const unsigned cond=(op&0x0200)?1:0;
+				auto *branch=p_++;
+				if(hotTaken[k])sides[ns++]={branch,cond,k,b.body+1,fallCost,next,next,false};
+				else{
+					sides[ns++]={branch,cond^1u,k,b.count,takenCost,target,Delayed(op)?target:next,true};
+					Imm32(1,next);continue;
+				}
+			}
+			Imm32(16,target);store(16,21,0);
+			if(Delayed(op)&&!Emit(b.ops[b.body+1],b.body+1))return false;
+			Imm32(1,Delayed(op)?target:next);
+		}
+		firstFix[n]=fixCount_;
+		debit(lapOps,lapCost,n);
+		*p_++=0x110005efu; // add w15,w15,#1
+		B(p_,loop);++p_;
+		BC(budget,p_,3);flush();tally();increment(436);fallback();
+		// Every side has exactly the incoming layout and completed
+		// prefix. Emit the alternate taken slot only on that path.
+		for(unsigned j=0;j<ns;j++){
+			const auto &e=sides[j];const auto &b=m[e.k];
+			BC(e.at,p_,e.cond);pc_=b.pc;
+			if(e.takenAlt){
+				Imm32(16,e.pc);store(16,21,0);
+				if(Delayed(b.ops[b.body])&&!Emit(b.ops[b.body+1],b.body+1))return false;
+			}
+			Imm32(1,e.ppc);
+			debit(opBefore[e.k]+e.ops,costBefore[e.k]+e.cycles,e.k+1);
+			flush();tally();increment(428);sideEdge(e.pc);
+		}
+		// Slots are pure; all guarded instructions belong to a member
+		// body, and guards occur before that operation mutates state.
+		if(fixCount_!=firstFix[n]||idleCount_||p4Count_||watchCount_||exactCount_||literalCount_||failed_)return false;
+		for(unsigned k=0;k<n;k++){
+			const auto &b=m[k];
+			uint32_t *stub[17][GuardKinds]={};
+			for(unsigned i=firstFix[k];i<firstFix[k+1];i++){
+				const auto &f=fix_[i];const unsigned d=f.done,kind=f.kind;
+				if(d>b.body)return false;
+				if(!stub[d][kind]){
+					stub[d][kind]=p_;
+					store(16,22,308);
+					debit(opBefore[k]+d,costBefore[k]+d+prefix[k][d],k);
+					if(d)Imm32(1,b.pc+2*d);
+					flush();tally();increment(432);cold(b.pc+2*d,20+kind);
+				}
+				BC(f.at,stub[d][kind],f.cond);
+			}
+		}
+		for(unsigned k=0;k<n*2;k++)BC(miss[k],p_,1);
+		increment(440);fallback(); // no guest state changed before entry gate
+		if((p_-stamps[0])&1)*p_++=0xd503201fu;
+		for(unsigned k=0;k<n;k++){
+			*stamps[k]=0x58000011u|((uint32_t(p_-stamps[k])&0x7ffffu)<<5);
+			const uint64_t ptr=(uintptr_t)m[k].stamp;*p_++=uint32_t(ptr);*p_++=uint32_t(ptr>>32);
+		}
+		return !failed_;
 	}
 	// V9: a resident multi-exit literal decompressor. The caller has
 	// decoded the complete twelve-word live shape, proved R==F for

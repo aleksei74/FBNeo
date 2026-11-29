@@ -62,6 +62,7 @@ struct Cv1kV2Stats {
 	UINT64 v4dLiterals,v8Pairs,v8Branches,v9Built,v9Calls,v9Rounds,v9Ops,v9Rejects;
 	UINT64 v10CopyBuilt,v10CopyCalls,v10CopyRounds,v10CopyOps,v10CopyRejects,v10Release;
 	UINT64 v11SlotCount,v11StackRuns,v11StackWords;
+	UINT64 v13Probes,v13Built,v13Bytes,v13Entries,v13Laps,v13Sides,v13Guards,v13Budget,v13Gate,v13Retired,v13Hits;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -121,6 +122,19 @@ static Cv1kV4CProfile *cv1kV4CProfiles;
 static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals,cv1kV8Fusion,cv1kV9Literal;
 static bool cv1kV10Copy,cv1kV10Literal,cv1kV10Flow,cv1kV11Slots,cv1kV11Stack;
 static unsigned cv1kV4CAdapterBytes;
+static bool cv1kV13Enabled;
+static constexpr unsigned Cv1kV13ProbeLimit=128,Cv1kV13ActiveLimit=8,Cv1kV13RegionLimit=4,Cv1kV13ByteLimit=32*1024;
+struct Cv1kV13Probe {
+	UINT64 hits,frame;
+	UINT16 ids[4];
+	UINT8 count,closingEdge,state;
+	UINT32 stub,region;
+};
+static Cv1kV13Probe cv1kV13Probes[Cv1kV13ProbeLimit];
+static unsigned cv1kV13Count,cv1kV13Scan,cv1kV13Built,cv1kV13Bytes;
+static UINT64 cv1kV13FrameNumber;
+static void Cv1kV13Frame();
+static void Cv1kV13Invalidate(const Cv1kC4Block &d);
 // Both emitters allocate non-hot GPRs in ascending guest-register
 // order to w9..w15. The target's list must be a nonempty prefix of
 // the source's list, not merely a subset.
@@ -280,6 +294,8 @@ static inline unsigned Cv1kC4MapIndex(UINT32 pc){return (pc>>1)&(Cv1kC4MapSize-1
 static void Cv1kC4ResetCode(){
 	cv1kC4Count=cv1kC4Unknown=cv1kC4EagerBudget=0;
 	cv1kV4CAdapterBytes=0;
+	cv1kV13Count=cv1kV13Scan=cv1kV13Built=cv1kV13Bytes=0;
+	cv1kV13FrameNumber=0;memset(cv1kV13Probes,0,sizeof(cv1kV13Probes));
 	cv1kC4CooldownRead=cv1kC4CooldownWrite=0;++cv1kC4UnknownToken;
 	if(cv1kC4Map)memset(cv1kC4Map,0,sizeof(Cv1kC4Target)*Cv1kC4MapSize);
 	++cv1kC4Token;++cv1kC45Token;cv1kC45LastScoped=false;cv1kC45ScannedEpoch=~uint64_t(0);
@@ -297,6 +313,7 @@ static void Cv1kC4FrameScope(bool on){
 	if(cv1kC45Enabled && begin && !cv1kC43Paused){
 		Cv1kC45Scan();cv1kC45ScannedEpoch=cv1kC4FrameEpoch;
 	}
+	if(begin && cv1kV13Enabled && !cv1kC43Paused)Cv1kV13Frame();
 }
 static inline void Cv1kC4RefreshToken(){
 	const uint64_t fence=cv1kC4InFrame?cv1kC4FrameEpoch:cv1kV2SliceEpoch;
@@ -373,7 +390,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
-	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=cv1kV10Copy=cv1kV10Literal=cv1kV10Flow=cv1kV11Slots=cv1kV11Stack=false;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=cv1kV10Copy=cv1kV10Literal=cv1kV10Flow=cv1kV11Slots=cv1kV11Stack=cv1kV13Enabled=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -470,6 +487,9 @@ static bool Cv1kV2Enable(){
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V11_SLOTS"));
 	cv1kV11Stack=cv1kC48Enabled && cv1kC42Enabled && !cv1kV4CReuse && !cv1kV4CStitch &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V11_STACK"));
+	cv1kV13Enabled=cv1kC48Enabled && cv1kC42Enabled && cv1kC45Enabled && cv1kC4FrameOption &&
+		!cv1kV4CReuse && !cv1kV4CStitch &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V13_LOOP"));
 
 	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
 		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
@@ -845,6 +865,7 @@ static void Cv1kC41Incoming(Cv1kC4Block &d,const Cv1kC4Block *target){
 }
 static void Cv1kC4Disable(Cv1kC4Block &d){
 	if(!d.active)return;
+	if(cv1kV13Enabled)Cv1kV13Invalidate(d);
 	d.stamp.token=0;d.active=false;
 	if(!d.trusted)--cv1kC4Unknown;
 	if(cv1kC41Pages){
@@ -905,6 +926,150 @@ static bool Cv1kC4Validate(Cv1kC4Block &d){
 	}
 	d.stamp.generation=gen;d.stamp.token=Cv1kC4BlockToken(d);
 	return true;
+}
+// V13 profiles only a bounded number of structurally eligible
+// closing edges. A selected closing edge alone enters the region;
+// ordinary incoming/static/dynamic/RAS entries keep their V11
+// blocks. There is no global linker rewrite or duplicated graph.
+static bool Cv1kV13Member(const Cv1kC4Block &d,unsigned &mask){
+	return d.active && d.coherent && d.trusted && !d.v9Literal && !d.v10Copy &&
+		d.mapVersion==cv1kV2MapVersion && d.edges && d.edges<=2 &&
+		Sh3V2::CompactEmitter::V13Mask(d.ops,d.count,d.body,mask);
+}
+static Cv1kC4Edge &Cv1kV13Closing(Cv1kV13Probe &p){
+	return cv1kC4Blocks[p.ids[p.count-1]-1].edge[p.closingEdge];
+}
+static bool Cv1kV13Live(const Cv1kV13Probe &p){
+	unsigned mask=0;
+	for(unsigned i=0;i<p.count;i++){
+		auto &d=cv1kC4Blocks[p.ids[i]-1];
+		if(!Cv1kV13Member(d,mask))return false;
+		const UINT16 next=p.ids[(i+1)%p.count];bool found=false;
+		for(unsigned j=0;j<d.edges;j++)if(d.edge[j].linked==next)found=true;
+		if(!found)return false;
+	}
+	return true;
+}
+static void Cv1kV13Retire(Cv1kV13Probe &p){
+	if(p.state!=1 && p.state!=2)return;
+	auto &edge=Cv1kV13Closing(p);
+	// Only the pinned closing link can point to this probe/region.
+	// The ordinary invalidation machinery subsequently unlinks
+	// retired targets. No executing code exists at this boundary.
+	if(edge.linked==p.ids[0]){
+		const auto &head=cv1kC4Blocks[p.ids[0]-1];
+		cv1kV2Code.PatchBranch(edge.at,head.active?head.offset:edge.at+4);
+	}
+	if(p.state==1)cv1kV2Stats.v13Hits+=p.hits;
+	p.state=3;++cv1kV2Stats.v13Retired;
+}
+static void Cv1kV13Invalidate(const Cv1kC4Block &d){
+	const unsigned id=unsigned(&d-cv1kC4Blocks)+1;
+	for(unsigned k=0;k<cv1kV13Count;k++){
+		auto &p=cv1kV13Probes[k];
+		if(p.state!=1&&p.state!=2)continue;
+		for(unsigned i=0;i<p.count;i++)if(p.ids[i]==id){Cv1kV13Retire(p);break;}
+	}
+}
+static bool Cv1kV13Promote(Cv1kV13Probe &p){
+	if(cv1kV13Built>=Cv1kV13RegionLimit || !Cv1kV13Live(p))return false;
+	Sh3V2::V13Member members[4]={};
+	for(unsigned i=0;i<p.count;i++){
+		const auto &d=cv1kC4Blocks[p.ids[i]-1];auto &m=members[i];
+		m.ops=d.ops;m.stamp=&d.stamp;m.pc=d.pc;m.next=cv1kC4Blocks[p.ids[(i+1)%p.count]-1].pc;
+		m.count=d.count;m.body=d.body;
+		// Match V11's exact DT lookahead proof; never bypass a
+		// separate DATA map or the busy-loop special case.
+		const unsigned page=(d.pc&AM)>>SH3_SHIFT;
+		if(MemMapR[page]==MemMapF[page])
+			for(unsigned j=0;j<d.body&&j+1<d.count;j++)
+				m.fastDT[j]=Sh3V2::IsDT(d.ops[j])&&d.ops[j+1]!=0x8bfd;
+	}
+	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
+	Sh3V2::CompactEmitter emit(words);Sh3V2::V13Build build={};
+	if(!emit.BuildV13Loop(members,p.count,build))return false;
+	const unsigned bytes=unsigned(emit.End()-words)*4;
+	if(bytes>Cv1kV13ByteLimit-cv1kV13Bytes ||
+		cv1kV2Code.Used()+bytes+16>Sh3V2::CodeCache::Capacity)return false;
+	if(!cv1kV2Code.Publish(words,emit.End()-words,p.region))return false;
+	const auto &header=cv1kC4Blocks[p.ids[0]-1];
+	for(unsigned i=0;i<build.fallbackCount;i++)
+		if(!cv1kV2Code.PatchBranch(p.region+unsigned(build.fallback[i]-words)*4,header.offset))return false;
+	if(!cv1kV2Code.PatchBranch(Cv1kV13Closing(p).at,p.region))return false;
+	cv1kV2Stats.v13Hits+=p.hits;p.state=2;
+	++cv1kV13Built;cv1kV13Bytes+=bytes;
+	++cv1kV2Stats.v13Built;cv1kV2Stats.v13Bytes+=bytes;
+	bprintf(PRINT_UI,_T("CV1K V13 region: pc %08x members %u bindings %u lap ops %u cycles %u bytes %u probe %llu\n"),
+		header.pc,p.count,build.bindings,build.lapOps,build.lapCycles,bytes,(unsigned long long)p.hits);
+	return true;
+}
+static bool Cv1kV13ProbeEdge(const UINT16 *ids,unsigned n,unsigned edgeIndex){
+	if(cv1kV13Count>=Cv1kV13ProbeLimit)return false;
+	// Avoid duplicate candidates, rotated copies of a cycle, and
+	// overlapping active regions. Failed probes are never retried
+	// with the same pinned member sequence.
+	for(unsigned j=0;j<cv1kV13Count;j++){
+		const auto &q=cv1kV13Probes[j];bool overlap=false;
+		for(unsigned a=0;a<n;a++)for(unsigned b=0;b<q.count;b++)if(ids[a]==q.ids[b])overlap=true;
+		if((q.state==1||q.state==2)&&overlap)return false;
+		if(q.count==n&&!memcmp(ids,q.ids,n*sizeof(UINT16)))return false;
+	}
+	auto &p=cv1kV13Probes[cv1kV13Count];p={};
+	p.frame=cv1kV13FrameNumber;p.count=n;p.closingEdge=edgeIndex;memcpy(p.ids,ids,n*sizeof(UINT16));
+	// Only this selected edge pays the counter cost, and only
+	// until it is promoted/retired. Scratch x6/x17 and NZCV are
+	// not live across an ordinary V11 edge.
+	const UINT64 ptr=(uintptr_t)&p.hits;
+	UINT32 words[]={0x580000d1u,0xf9400226u,0x910004c6u,0xf9000226u,
+		0x14000001u,0xd503201fu,UINT32(ptr),UINT32(ptr>>32)};
+	if(cv1kV2Code.Used()+sizeof(words)+16>Sh3V2::CodeCache::Capacity ||
+		!cv1kV2Code.Publish(words,8,p.stub))return false;
+	const auto &head=cv1kC4Blocks[ids[0]-1];
+	if(!cv1kV2Code.PatchBranch(p.stub+16,head.offset) ||
+		!cv1kV2Code.PatchBranch(Cv1kV13Closing(p).at,p.stub))return false;
+	p.state=1;++cv1kV13Count;++cv1kV2Stats.v13Probes;
+	return true;
+}
+static bool Cv1kV13Search(UINT16 *ids,unsigned n,unsigned mask,unsigned ops,unsigned oldSpills){
+	const auto &d=cv1kC4Blocks[ids[n-1]-1];
+	if(!Cv1kV13Member(d,mask))return false;
+	ops+=d.count;if(ops>48)return false;
+	oldSpills+=__builtin_popcount(d.reloadMask)+__builtin_popcount(d.dirtyMask);
+	for(unsigned j=0;j<d.edges;j++){
+		const UINT16 next=d.edge[j].linked;
+		if(!next||next>cv1kC4Count)continue;
+		if(next==ids[0]){
+			if(n>=2 && oldSpills>=4 && Cv1kV13ProbeEdge(ids,n,j))return true;
+			continue;
+		}
+		if(n==4||cv1kC4Blocks[next-1].pc<cv1kC4Blocks[ids[0]-1].pc)continue;
+		bool seen=false;for(unsigned k=0;k<n;k++)if(ids[k]==next)seen=true;
+		if(seen)continue;ids[n]=next;
+		if(Cv1kV13Search(ids,n+1,mask,ops,oldSpills))return true;
+	}
+	return false;
+}
+static void Cv1kV13Frame(){
+	++cv1kV13FrameNumber;
+	if(cv1kV13FrameNumber%16)return;
+	unsigned active=0;
+	for(unsigned j=0;j<cv1kV13Count;j++){
+		auto &p=cv1kV13Probes[j];
+		if(p.state!=1)continue;
+		if(!Cv1kV13Live(p)||cv1kV13Built>=Cv1kV13RegionLimit){Cv1kV13Retire(p);continue;}
+		if(p.hits>=32768){
+			if(!Cv1kV13Promote(p))Cv1kV13Retire(p);
+		}else if(cv1kV13FrameNumber-p.frame>=64)Cv1kV13Retire(p);
+		else ++active;
+	}
+	if(cv1kV13Built>=Cv1kV13RegionLimit||cv1kV13Count>=Cv1kV13ProbeLimit||
+		active>=Cv1kV13ActiveLimit||!cv1kC4Count)return;
+	unsigned admitted=0;
+	for(unsigned i=0;i<512&&i<cv1kC4Count&&admitted<2&&active<Cv1kV13ActiveLimit;i++){
+		if(cv1kV13Scan>=cv1kC4Count)cv1kV13Scan=0;
+		UINT16 ids[4]={UINT16(++cv1kV13Scan)};
+		if(Cv1kV13Search(ids,1,0,0,0)){++active;++admitted;}
+	}
 }
 // Return false only when the old, proven native self-repeat path
 // should compile this exact span instead of a global block.
@@ -1695,6 +1860,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		if(cv1kV9Literal)c.v9Calls=c.v9Rounds=c.v9Ops=0;
 		if(cv1kV10Copy)c.v10CopyCalls=c.v10CopyRounds=c.v10CopyOps=0;
 		if(cv1kV11Stack)c.vbr=m_vbr;
+		if(cv1kV13Enabled)c.v13Entries=c.v13Laps=c.v13Sides=c.v13Guards=c.v13Budget=c.v13Gate=0;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		if(cv1kV9Literal){
@@ -1702,6 +1868,11 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		}
 		if(cv1kV10Copy){
 			cv1kV2Stats.v10CopyCalls+=c.v10CopyCalls;cv1kV2Stats.v10CopyRounds+=c.v10CopyRounds;cv1kV2Stats.v10CopyOps+=c.v10CopyOps;
+		}
+		if(cv1kV13Enabled){
+			cv1kV2Stats.v13Entries+=c.v13Entries;cv1kV2Stats.v13Laps+=c.v13Laps;
+			cv1kV2Stats.v13Sides+=c.v13Sides;cv1kV2Stats.v13Guards+=c.v13Guards;
+			cv1kV2Stats.v13Budget+=c.v13Budget;cv1kV2Stats.v13Gate+=c.v13Gate;
 		}
 		cv1kV2Stats.c46PreciseStores+=c.preciseStores;
 		if(cv1kV4BStatus)cv1kV2Stats.v4bStatus+=c.srDirect;

@@ -199,6 +199,7 @@ static void StackGuards(){
 		Check(!Sh3V2::GlobalSafeSlot(op,true,true),"memory/control restores excluded in slots");
 	puts("V11 stack prefix, cross-page, unaligned, P4 and long handler fallback PASS");
 }
+#ifndef SH3_V13_TEST
 int main(){
 	setvbuf(stdout,NULL,_IOLBF,0);
 	V11DefaultPolicy();SlotMatrix();StackMatrix();StackGuards();
@@ -207,3 +208,4 @@ int main(){
 	setenv("FBNEO_CV1K_V10_FLOW","0",1);setenv("FBNEO_CV1K_V9_LITERAL","0",1);
 	return RunV4BTests();
 }
+#endif

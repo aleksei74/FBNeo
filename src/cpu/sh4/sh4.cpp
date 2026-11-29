@@ -4674,6 +4674,12 @@ void Sh3Cv1kV2Report()
 		if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1K V9 literal: built %llu calls %llu rounds %llu ops %llu rejected %llu\n"),
 			(unsigned long long)s.v9Built,(unsigned long long)s.v9Calls,(unsigned long long)s.v9Rounds,
 			(unsigned long long)s.v9Ops,(unsigned long long)s.v9Rejects);
+		if(cv1kV13Enabled)bprintf(PRINT_UI,
+			_T("CV1K V13 loops: probes %llu built %llu bytes %llu hits %llu entries %llu laps %llu side %llu guard %llu budget %llu gate %llu retired %llu\n"),
+			(unsigned long long)s.v13Probes,(unsigned long long)s.v13Built,(unsigned long long)s.v13Bytes,
+			(unsigned long long)s.v13Hits,(unsigned long long)s.v13Entries,(unsigned long long)s.v13Laps,
+			(unsigned long long)s.v13Sides,(unsigned long long)s.v13Guards,(unsigned long long)s.v13Budget,
+			(unsigned long long)s.v13Gate,(unsigned long long)s.v13Retired);
 		if(cv1kV11Slots||cv1kV11Stack)bprintf(PRINT_UI,
 			_T("CV1K V11 compiled: slots %llu stack runs %llu restore words %llu\n"),
 			(unsigned long long)s.v11SlotCount,(unsigned long long)s.v11StackRuns,(unsigned long long)s.v11StackWords);
@@ -4925,6 +4931,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(cv1kV11Slots||cv1kV11Stack)bprintf(PRINT_UI,
 		_T("CV1000 SH3 V11: extended arithmetic slots %u direct stack restore runs %u\n"),
 		unsigned(cv1kV11Slots),unsigned(cv1kV11Stack));
+	if(cv1kV13Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V13: bounded profiled read-only loop regions enabled\n"));
 
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
