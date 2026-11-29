@@ -175,10 +175,11 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
+enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardKinds};
 
 // Fixed bindings allow a single union-of-writes epilogue, even when a
 // guard exits before an instruction that would otherwise overwrite a
@@ -204,13 +205,15 @@ class CompactEmitter {
 	void LdrX(unsigned d,unsigned base,unsigned off){
 		*p_++=0xf9400000u|((off/8)<<10)|(base<<5)|d;
 	}
-	struct Fixup {uint32_t *at;uint8_t cond,done;};
+	struct Fixup {uint32_t *at;uint8_t cond,done,kind;};
 	Fixup fix_[CompactMaxOps*7];
 	struct IdleFixup {uint32_t *at,*resume;uint8_t done;};
 	IdleFixup idle_[CompactMaxOps];
 	struct WatchFixup {uint32_t *at,*resume;};
 	WatchFixup watch_[CompactMaxOps];
-	unsigned fixCount_,idleCount_,watchCount_;
+	struct ExactFixup {uint32_t *at,*resume;uint8_t done,size;};
+	ExactFixup exact_[CompactMaxOps];
+	unsigned fixCount_,idleCount_,watchCount_,exactCount_;
 	uint32_t *entrySR_;
 	bool failed_;
 	static uint32_t Mov(unsigned d,unsigned s){return 0x2a0003e0u|(s<<16)|d;}
@@ -229,9 +232,9 @@ class CompactEmitter {
 	void SR(){sr_=true;writeSR_=true;}
 	void SetT(unsigned cond){*p_++=0x1a9f07e6u|((cond^1u)<<12);*p_++=0x330000c5u;}
 	// cond is the FAILURE condition. All guards for an op share a stub.
-	void Guard(unsigned cond,unsigned done){
+	void Guard(unsigned cond,unsigned done,unsigned kind=GuardOther){
 		if(fixCount_>=sizeof(fix_)/sizeof(fix_[0])){failed_=true;return;}
-		fix_[fixCount_++]={p_,uint8_t(cond),uint8_t(done)};*p_++=0;
+		fix_[fixCount_++]={p_,uint8_t(cond),uint8_t(done),uint8_t(kind)};*p_++=0;
 	}
 	static void B(uint32_t *at,uint32_t *dest){
 		*at=0x14000000u|(uint32_t(dest-at)&0x03ffffffu);
@@ -265,9 +268,9 @@ class CompactEmitter {
 	void ResolveAddress(unsigned size,bool store,unsigned done){
 		// P4 is deliberately interpreted, not masked to ordinary RAM.
 		*p_++=0x531d7e08u; // lsr w8,w16,#29
-		*p_++=0x71001d1fu;Guard(0,done);
+		*p_++=0x71001d1fu;Guard(0,done,GuardP4);
 		*p_++=0x12007207u; // and w7,w16,#AM
-		if(size){*p_++=size==1?0x720000ffu:0x720004ffu;Guard(1,done);}
+		if(size){*p_++=size==1?0x720000ffu:0x720004ffu;Guard(1,done,GuardAlign);}
 		*p_++=0x53107ce8u; // lsr w8,w7,#16
 		const unsigned map=store?2:size==2?1:0;
 		unsigned mapBase=mapReg_[map];
@@ -280,7 +283,7 @@ class CompactEmitter {
 			if(idleCount_>=CompactMaxOps){failed_=true;return;}
 			uint32_t *at=p_++;*at=0;
 			idle_[idleCount_++]={at,p_,uint8_t(done)};
-		}else Guard(3,done);
+		}else Guard(3,done,GuardHandler);
 		*p_++=0x12003ce7u; // page offset
 		if(!size)*p_++=0x520000e7u; // byte lane swap
 	}
@@ -310,7 +313,7 @@ class CompactEmitter {
 			ResolveAddress(1,false,done);
 			*p_++=0x78676a28u; // ldrh w8,[x17,x7]
 			Imm(6,0x8bfd);
-			*p_++=0x6b06011fu;Guard(0,done);
+			*p_++=0x6b06011fu;Guard(0,done,GuardDT);
 			}
 			const unsigned d=R(n);W(n);SR();
 			*p_++=0x71000400u|(d<<5)|d;SetT(0);return true;
@@ -332,7 +335,7 @@ class CompactEmitter {
 				Imm32(6,pc_+body*2+4);
 				*p_++=0x0b060010u|(src<<5); // add w16,wRn,w6
 			}else *p_++=Mov(16,R((op>>8)&15));
-			*p_++=0x7200021fu;Guard(1,body); // odd target: original handler
+			*p_++=0x7200021fu;Guard(1,body,GuardOdd); // odd target: original handler
 		}else Imm32(16,StaticTarget(op,pc_+body*2));
 		// Capture the target BEFORE the delay slot changes its source.
 		// All accepted slots are register-only and do not access EA/PR.
@@ -364,7 +367,7 @@ class CompactEmitter {
 				// A resident region may contain any watched code span.
 				// Exit BEFORE a write to a watched/ambiguous backing page.
 				if(!global_){*p_++=0x12007208u;*p_++=0x53107d08u;}
-				ResidentStoreGuard(done);
+				ResidentStoreGuard(done,size);
 				*p_++=0x8b070231u;
 			}else{
 			*p_++=0x8b070231u; // add x17,x17,x7
@@ -400,7 +403,7 @@ class CompactEmitter {
 		}
 		return true;
 	}
-	void ResidentStoreGuard(unsigned done){
+	void ResidentStoreGuard(unsigned done,unsigned size){
 		// ResolveAddress left w8 as normalized page index and w7 as
 		// aligned in-page offset (byte lane xor stays within a cell).
 		LdrX(6,MemBase(),64);
@@ -411,12 +414,17 @@ class CompactEmitter {
 			*p_++=0x33083ce8u; // bfxil w8,w7,#8,#8
 			LdrX(6,MemBase(),280);
 			*p_++=0x386868c8u; // ldrb w8,[x6,x8]
-			*p_++=0x7100011fu;Guard(1,done);
+			*p_++=0x7100011fu;
+			if(global_->exactWatch){
+				if(exactCount_>=CompactMaxOps){failed_=true;return;}
+				uint32_t *at=p_++;*at=0;
+				exact_[exactCount_++]={at,p_,uint8_t(done),uint8_t(size)};
+			}else Guard(1,done,GuardWatch);
 			*clear=0x34000008u|((uint32_t(p_-clear)&0x7ffffu)<<5);
-		}else{*p_++=0x7100011fu;Guard(1,done);}
+		}else{*p_++=0x7100011fu;Guard(1,done,GuardWatch);}
 	}
 	void GlobalStore(unsigned size,unsigned value,unsigned done){
-		ResidentStoreGuard(done);
+		ResidentStoreGuard(done,size);
 		*p_++=0x8b070231u;
 		if(size==2){*p_++=0x13804006u|(value<<16)|(value<<5);value=6;}
 		*p_++=(size==0?0x39000220u:size==1?0x79000220u:0xb9000220u)|value;
@@ -555,7 +563,7 @@ class CompactEmitter {
 public:
 	explicit CompactEmitter(uint32_t *p):p_(p),reg_{},used_(0),dirty_(0),
 		sr_(false),writeSR_(false),extended_(false),audit_(false),repeat_(false),resident_(false),fineAudit_(false),pc_(0),global_(NULL),maps_(0),mapReg_{31,31,31},codeReg_(31),sizeReg_(31),
-		fix_{},idle_{},watch_{},fixCount_(0),idleCount_(0),watchCount_(0),entrySR_(NULL),failed_(false){}
+		fix_{},idle_{},watch_{},exact_{},fixCount_(0),idleCount_(0),watchCount_(0),exactCount_(0),entrySR_(NULL),failed_(false){}
 	uint32_t *End()const{return p_;}
 	bool Wide()const{return resident_||repeat_||__builtin_popcount(unsigned(used_))>7;}
 	bool Build(const uint16_t *ops,unsigned count,uint32_t pc=0,unsigned terminal=~0u,bool extended=false,bool audit=false,bool repeat=false,bool fineAudit=false){
@@ -875,23 +883,46 @@ public:
 		for(unsigned i=0;i<idleCount_;i++){
 			const auto &r=idle_[i];
 			BC(r.at,p_,3);
-			*p_++=0x7130011fu;Guard(1,r.done);
+			*p_++=0x7130011fu;Guard(1,r.done,GuardHandler);
 			LdrX(17,MemBase(),48);
-			*p_++=0xf100023fu;Guard(0,r.done);
+			*p_++=0xf100023fu;Guard(0,r.done,GuardHandler);
 			LdrW(8,MemBase(),56);
-			*p_++=0x6b0800ffu;Guard(0,r.done);
+			*p_++=0x6b0800ffu;Guard(0,r.done,GuardHandler);
+			uint32_t *jump=p_++;B(jump,r.resume);
+		}
+		// Only a store into an occupied cell takes this cold path.
+		// Preserve guest address w16, aligned offset w7 and host base
+		// x17. For long stores both aligned halfwords fit one byte.
+		for(unsigned i=0;i<exactCount_;i++){
+			const auto &r=exact_[i];
+			BC(r.at,p_,1);
+			*p_++=0x12007208u; // and w8,w16,#AM
+			*p_++=0x53107d08u; // lsr w8,w8,#16
+			LdrX(6,MemBase(),64);
+			*p_++=0x386868c8u; // watch ID
+			*p_++=0x53144d08u; // lsl w8,w8,#12
+			*p_++=0x33043ce8u; // bfxil w8,w7,#4,#12
+			LdrX(6,MemBase(),296);
+			*p_++=0x386868c8u; // exact occupancy byte
+			*p_++=0x53010ce6u; // ubfx w6,w7,#1,#3
+			*p_++=0x1ac62508u; // lsr w8,w8,w6
+			*p_++=r.size==2?0x7200051fu:0x7200011fu;
+			Guard(1,r.done,GuardWatch);
+			LdrW(6,MemBase(),304);
+			*p_++=0x110004c6u;*p_++=0xb90132c6u; // precise store count
 			uint32_t *jump=p_++;B(jump,r.resume);
 		}
 		if(failed_)return false;
-		uint32_t *stub[CompactMaxOps]={};
+		uint32_t *stub[CompactMaxOps][GuardKinds]={};
 		for(unsigned i=0;i<fixCount_;i++){
 			const unsigned d=fix_[i].done;
-			if(!stub[d]){
-				stub[d]=p_;flush();debit(d,d+prefix[d],false);
+			const unsigned k=global && global->c46?fix_[i].kind:0;
+			if(!stub[d][k]){
+				stub[d][k]=p_;flush();debit(d,d+prefix[d],false);
 				if(d)Imm32(1,pc+d*2);
-				cold(pc+d*2,4);
+				cold(pc+d*2,global && global->c46?20+k:4);
 			}
-			BC(fix_[i].at,stub[d],fix_[i].cond);
+			BC(fix_[i].at,stub[d][k],fix_[i].cond);
 		}
 		if(global){
 			if(rasAdr){

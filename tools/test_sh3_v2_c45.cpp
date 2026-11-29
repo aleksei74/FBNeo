@@ -124,7 +124,9 @@ static std::vector<Snapshot> CompareLoop(unsigned mode,bool enabled){
 	if(mode&&enabled)Check(cv1kV2Stats.globalOps>1000,"new loop native");
 	return r;
 }
+#ifndef SH3_V2_C46_TEST
 int main(){
+	setenv("FBNEO_CV1K_V2_C46","0",1);
 	setvbuf(stdout,NULL,_IOLBF,0);
 	Coherence();PauseCoherence();Kernels();
 	const auto a=CompareLoop(0,false);
@@ -142,3 +144,5 @@ int main(){
 	puts("C45 differential, coherent fence and kernel tests PASS");
 	return 0;
 }
+
+#endif

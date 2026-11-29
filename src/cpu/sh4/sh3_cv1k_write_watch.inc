@@ -12,6 +12,19 @@ static_assert(Cv1kC43Cells==256,"C43 emitter cell ABI");
 static uint64_t cv1kV2Generations[256+256*Cv1kC43Cells];
 static UINT8 cv1kC43CodeCells[256*Cv1kC43Cells];
 static bool cv1kC43FineWatch;
+// C46: sticky exact code-halfword occupancy, including all guarded
+// lookahead bytes. One byte represents 8 halfwords. Ambiguous backing
+// (ID 255) is all occupied. No hash collision can grant write access.
+static constexpr unsigned Cv1kC46Bytes=SH3_PAGE_SIZE/16;
+static_assert(Cv1kC46Bytes==4096,"C46 exact store guard ABI");
+static UINT8 cv1kC46CodeBits[256*Cv1kC46Bytes];
+static bool cv1kC46ExactWatch,cv1kC46PageHash;
+// Bounded host-pointer index, following the upstream MIPS3 page-map
+// layout idea. IDs are pinned, zero is empty, <=254/512 load.
+static UINT8 cv1kC46WatchIndex[512];
+static inline unsigned Cv1kC46WatchHash(uintptr_t host){
+	return unsigned((host>>16)*2654435761u)&511u;
+}
 static UINT8 *cv1kV2WatchStorage;
 static uint64_t cv1kC43PausedMap;
 static inline unsigned Cv1kC43Cell(unsigned id,unsigned off){
@@ -24,6 +37,9 @@ static void Cv1kC43ClearCells(){
 	memset(cv1kV2Generations+256,0,sizeof(cv1kV2Generations)-256*sizeof(uint64_t));
 	memset(cv1kC43CodeCells,0,sizeof(cv1kC43CodeCells));
 	memset(cv1kC43CodeCells+255*Cv1kC43Cells,1,Cv1kC43Cells);
+	memset(cv1kC46CodeBits,0,sizeof(cv1kC46CodeBits));
+	memset(cv1kC46CodeBits+255*Cv1kC46Bytes,255,Cv1kC46Bytes);
+	memset(cv1kC46WatchIndex,0,sizeof(cv1kC46WatchIndex));
 }
 static void Cv1kC43MarkCode(unsigned id,UINT32 pc,unsigned bytes){
 	if(!cv1kC43FineWatch||!id||!bytes)return;
@@ -33,6 +49,10 @@ static void Cv1kC43MarkCode(unsigned id,UINT32 pc,unsigned bytes){
 	const unsigned first=Cv1kC43Cell(id,off);
 	const unsigned last=Cv1kC43Cell(id,off+bytes-1);
 	memset(cv1kC43CodeCells+first,1,last-first+1);
+	if(cv1kC46ExactWatch){
+		UINT8 *bits=cv1kC46CodeBits+id*Cv1kC46Bytes;
+		for(unsigned w=off>>1;w<=(off+bytes-1)>>1;w++)bits[w>>3]|=1u<<(w&7);
+	}
 }
 static uint64_t &cv1kV2OpaqueEpoch=cv1kV2Generations[Cv1kV2Opaque];
 static UINT8 *cv1kV2WriteWatch;
@@ -136,9 +156,18 @@ static void Cv1kV2WriteMapChanged(){
 static unsigned Cv1kV2WatchCode(const void *base){
 	if(!cv1kV2WriteWatch)return 0;
 	const uintptr_t a=(uintptr_t)base;
-	for(unsigned i=0;i<cv1kV2WatchCount;i++)if(cv1kV2WatchPages[i]==a)return i+1;
+	unsigned slot=0;
+	if(cv1kC46PageHash){
+		slot=Cv1kC46WatchHash(a);
+		while(cv1kC46WatchIndex[slot]){
+			const unsigned id=cv1kC46WatchIndex[slot];
+			if(cv1kV2WatchPages[id-1]==a)return id;
+			slot=(slot+1)&511u;
+		}
+	}else for(unsigned i=0;i<cv1kV2WatchCount;i++)if(cv1kV2WatchPages[i]==a)return i+1;
 	if(cv1kV2WatchCount==Cv1kV2WatchLimit)return 0;
 	cv1kV2WatchPages[cv1kV2WatchCount++]=a;
+	if(cv1kC46PageHash)cv1kC46WatchIndex[slot]=cv1kV2WatchCount;
 	if(cv1kV2ScratchRam && Cv1kV2RangesOverlap(a,SH3_PAGE_SIZE,cv1kV2ScratchRam,0x4000))
 		cv1kV2ScratchWatched=true;
 	cv1kV2Generations[cv1kV2WatchCount]=0;
@@ -190,7 +219,7 @@ static void Cv1kV2WatchReset(){
 	Cv1kC45ClearShadow();cv1kC45Ram=cv1kC45Rom=false;
 	cv1kC45Scans=cv1kC45CellsScanned=cv1kC45CellsChanged=cv1kC45RomCells=cv1kC45RamCells=0;
 	delete[] cv1kV2WatchStorage;cv1kV2WatchStorage=cv1kV2WriteWatch=NULL;
-	cv1kC43FineWatch=false;Cv1kC43ClearCells();
+	cv1kC43FineWatch=cv1kC46ExactWatch=cv1kC46PageHash=false;Cv1kC43ClearCells();
 	cv1kV2WatchCount=0;cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
 	memset(cv1kV2Generations,0,sizeof(cv1kV2Generations));
 	++cv1kV2MapVersion;++cv1kV2SliceEpoch;cv1kV2VerifyAlways=true;

@@ -54,6 +54,7 @@ struct Cv1kV2Stats {
 	UINT64 c43JitFrames,c43InterpFrames,c43BadWindows,c43Switches;
 	UINT64 c44Relative,c44Calls,c44EarlySwitches,c44EarlyChecks;
 	UINT64 c45RamBlocks,c45RomBlocks,c45CmpAllowed,c45CmpProtected,c45BranchAllowed,c45BranchProtected;
+	UINT64 c46Guard[Sh3V2::GuardKinds],c46PreciseStores;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -129,7 +130,7 @@ static Cv1kC41Page **cv1kC41Pages;
 static Cv1kV2Slot *cv1kC41Slots;
 static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
 static unsigned cv1kC41FreeCount,cv1kC41PageCount;
-static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused,cv1kC44Enabled,cv1kC44Early,cv1kC45Enabled,cv1kC45Kernel;
+static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused,cv1kC44Enabled,cv1kC44Early,cv1kC45Enabled,cv1kC45Kernel,cv1kC46Enabled;
 static uint64_t cv1kC45Token,cv1kC45ScannedEpoch=~uint64_t(0);
 static bool cv1kC45LastScoped;
 static unsigned cv1kC43PauseFrames,cv1kC43Window,cv1kC43TrialFrames,cv1kC43Backoff;
@@ -327,7 +328,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
-	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=false;Cv1kC43ResetPolicy();
+	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=false;Cv1kC43ResetPolicy();
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
 	cv1kV2Code.Reset();cv1kV2Stats={};cv1kV2Full=false;
@@ -396,6 +397,10 @@ static bool Cv1kV2Enable(){
 	cv1kC45Rom=cv1kC45Enabled && cv1kC4FrameOption && cv1kC43FineWatch &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_COHERENT_ROM"),true);
 	cv1kC45Kernel=cv1kC45Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_KERNEL"),true);
+	cv1kC46Enabled=cv1kC45Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C46"),true);
+	cv1kC46ExactWatch=cv1kC46Enabled && cv1kC43FineWatch &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_EXACT_WATCH"),true);
+	cv1kC46PageHash=cv1kC46Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_WATCH_HASH"),true);
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -772,7 +777,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	d.coherent=Cv1kC45Mark(watch,pc,d.verifyCount*2,d.trusted);
 	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
 	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;global.paged=cv1kC41Pages!=NULL;
-	global.c42=cv1kC42Enabled;global.fineWatch=cv1kC43FineWatch;global.c44=cv1kC44Enabled;global.frameToken=cv1kC45Enabled && d.trusted && !d.coherent;
+	global.c42=cv1kC42Enabled;global.fineWatch=cv1kC43FineWatch;global.c44=cv1kC44Enabled;global.frameToken=cv1kC45Enabled && d.trusted && !d.coherent;global.c46=cv1kC46Enabled;global.exactWatch=cv1kC46ExactWatch;
 	if(cv1kC42Enabled && !terminal){
 		// Classify the actual reason the emitter could not extend.
 		global.sequentialReason=body==available?12:
@@ -1411,9 +1416,10 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		c.memory={MemMapR,MemMapRL,MemMapW,NULL,0,1,pc,idle,cv1kIdleAddress,m_pr,
 			cv1kV2WriteWatch,cv1kV2Generations};
 		c.remaining=m_sh4_icount;c.ppc=m_ppc;c.token=cv1kC45Enabled?cv1kC45Token:cv1kC4Token;c.frameToken=cv1kC4Token;
-		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;c.mach=m_mach;c.fineWatch=cv1kC43CodeCells;
+		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;c.mach=m_mach;c.fineWatch=cv1kC43CodeCells;c.exactWatch=cv1kC46CodeBits;c.preciseStores=0;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
+		cv1kV2Stats.c46PreciseStores+=c.preciseStores;
 		++groups;++cv1kV2Stats.globalGroups;cv1kV2Stats.globalBlocks+=c.blocks;cv1kV2Stats.globalOps+=c.ops;
 		if(c.ops){
 			const unsigned spent=unsigned(m_sh4_icount)-c.remaining;
@@ -1443,6 +1449,10 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		case 8:++cv1kV2Stats.c41Return;++cv1kV2Stats.globalCold;break;
 		case 2:++cv1kV2Stats.globalCold;break;
 		case 3:++cv1kV2Stats.globalBudget;return finish();
+		case 20:case 21:case 22:case 23:case 24:case 25:case 26:
+			++cv1kV2Stats.c46Guard[c.reason-20];
+			// Preserve the old aggregate and exact interpreter fallback.
+			// fall through
 		case 4:++cv1kV2Stats.globalGuard;return finish();
 		default:return finish();
 		}
