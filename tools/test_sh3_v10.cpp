@@ -131,8 +131,36 @@ static void ReleaseBranch(){
 	Sh3Cv1kFrameFence(false);
 	puts("V10 protected branch linkage, taken/fallthrough, target retirement PASS");
 }
+static void V10DefaultPolicy(){
+	V10Init();
+	const char *options[]={"FBNEO_CV1K_V8_FUSION","FBNEO_CV1K_V9_LITERAL",
+		"FBNEO_CV1K_V10_COPY","FBNEO_CV1K_V10_LITERAL","FBNEO_CV1K_V10_FLOW"};
+	auto reload=[](){
+		Sh3SetCv1kNative(1);Sh3SetCv1kTrackedIO();
+		Sh3SetCv1kFastMemory((UINT8*)ram.data(),0x800000,NULL);
+		Sh3SetCv1kInternalIO(NoOpJ48);
+	};
+	for(const char *opt:options)unsetenv(opt);
+	reload();
+	Check(cv1kPerformanceDefault && cv1kV8Fusion && cv1kV9Literal &&
+		cv1kV10Copy && cv1kV10Literal && cv1kV10Flow,"Linux ARM64 V10 preset");
+	Check(!cv1kV4CReuse&&!cv1kV4CStitch&&!cv1kV4DLiterals,"older experiments remain off");
+	// V8 graphics uses this same platform-aware fallback parser.
+	Check(Cv1kPerformanceOption(NULL)&&!Cv1kPerformanceOption("0")&&
+		Cv1kPerformanceOption("1"),"preset environment override semantics");
+	setenv("FBNEO_CV1K_V9_LITERAL","0",1);reload();
+	Check(!cv1kV9Literal&&!cv1kV10Literal&&cv1kV10Copy&&cv1kV10Flow,"V9 dependency");
+	setenv("FBNEO_CV1K_V10_COPY","0",1);reload();
+	Check(!cv1kV10Copy&&!cv1kV10Flow,"FLOW dependency");
+	for(const char *opt:options)setenv(opt,"0",1);
+	reload();
+	Check(!cv1kV8Fusion&&!cv1kV9Literal&&!cv1kV10Copy&&!cv1kV10Literal&&!cv1kV10Flow,
+		"all explicit OFF");
+	puts("V10 Linux ARM64 default preset / explicit opt-out / dependencies PASS");
+}
 int main(){
 	setvbuf(stdout,NULL,_IOLBF,0);
+	V10DefaultPolicy();
 	// Re-run the entire original V9 literal matrix with the new folded
 	// path, including exact short tails and original call/op counts.
 	setenv("FBNEO_CV1K_V10_LITERAL","1",1);

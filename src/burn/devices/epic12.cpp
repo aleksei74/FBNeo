@@ -488,10 +488,10 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	// V4A microbenchmarks improved, but matched games showed no
 	// meaningful win. Isolate V4B SH3 changes on the C48 renderer.
 	Epic12V4::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4_PACKED"),false);
-	Epic12V8::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_COLOR"),false);
+	Epic12V8::enabled=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_COLOR"));
 	if(Epic12V8::enabled)Epic12V8::Init();
 	if (Cv1kPerformanceOption(packed)){
-		if(Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_LAYOUT"),false))m_packedPitch=0x2020;
+		if(Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_LAYOUT")))m_packedPitch=0x2020;
 		m_bitmaps16=(UINT16*)BurnMalloc(size_t(m_packedPitch)*0x1000*2);
 		if(!m_bitmaps16 && m_packedPitch!=0x2000){
 			m_packedPitch=0x2000;m_bitmaps16=(UINT16*)BurnMalloc(m_gfx_size*2);

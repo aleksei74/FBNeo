@@ -1,7 +1,10 @@
 # CV1000 V10: exact counted copies, folded literal exits and data-branch links
 
-Base 552144e65 (V9). All V10 flags default OFF, with independent
-V8 and V9 options retained. No game-specific addresses or changes
+Base 552144e65 (V9). The original V10 experimental commit used
+opt-in flags; the V10 default-preset follow-up enables the seven
+V8/V9/V10 options on native Linux ARM64 libretro builds. Other
+platforms remain opt-in. Explicit environment values still override
+the preset, including 0 for OFF. Existing dependency gates remain. No game-specific addresses or changes
 to emulated cycles, timing, original slowdown, or pixel arithmetic.
 
 ## Evidence and scope
@@ -85,3 +88,17 @@ counters, TILE/POLL/internal I/O, core and CPU/worker times,
 late counts and hot shape. New native copy changes individual
 JIT/DATA accounting; compare total copy rounds/guest workload.
 No hardware performance or complete LZ rewrite claim.
+
+## V10 default-preset baseline
+
+On native Linux ARM64 libretro, the following now default ON:
+V8_COLOR, V8_LAYOUT, V8_FUSION, V9_LITERAL, V10_COPY,
+V10_LITERAL, V10_FLOW. V4C_REUSE/STITCH, V4D_LITERAL and
+V4_PACKED remain OFF. No change to guest emulation, JIT emitter,
+VRAM representation, or scheduler relative to the tested V10 flags.
+The seven environment variables may still be set individually to 0
+for isolation. Existing hardware/feature prerequisites still apply.
+Start the game using normal ES or runemu.sh without option prefixes.
+Historical fixtures explicitly opt out unless their test opts in.
+Run the V10 preset test without environment overrides, then verify
+on device with the same mmpork workload before making V11 changes.

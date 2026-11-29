@@ -4950,12 +4950,12 @@ void Sh3SetCv1kNative(INT32 enable)
 #if SH3_NATIVE_V2
 	cv1kV9Literal=cv1kC48Enabled && cv1kC45Enabled && cv1kDataFullEnabled &&
 		!cv1kV4CReuse && !cv1kV4CStitch &&
-		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V9_LITERAL"),false);
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V9_LITERAL"));
 	if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1000 SH3 V9: resident literal decompressor enabled\n"));
 	cv1kV10Copy=cv1kC48Enabled && cv1kC45Enabled && cv1kDataLoopsEnabled &&
-		!cv1kV4CReuse && !cv1kV4CStitch && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_COPY"),false);
-	cv1kV10Literal=cv1kV9Literal && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_LITERAL"),false);
-	cv1kV10Flow=(cv1kV9Literal || cv1kV10Copy) && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_FLOW"),false);
+		!cv1kV4CReuse && !cv1kV4CStitch && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_COPY"));
+	cv1kV10Literal=cv1kV9Literal && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_LITERAL"));
+	cv1kV10Flow=(cv1kV9Literal || cv1kV10Copy) && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_FLOW"));
 	if(cv1kV10Copy||cv1kV10Literal||cv1kV10Flow)bprintf(PRINT_UI,
 		_T("CV1000 SH3 V10: counted copy %u folded literal %u linked data branches %u\n"),
 		unsigned(cv1kV10Copy),unsigned(cv1kV10Literal),unsigned(cv1kV10Flow));

@@ -462,7 +462,7 @@ static bool Cv1kV2Enable(){
 	cv1kV4CReuse=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_REUSE"),false);
 	cv1kV4CStitch=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_STITCH"),false);
 	cv1kV4DLiterals=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4D_LITERAL"),false);
-	cv1kV8Fusion=cv1kC48Enabled && cv1kC42Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_FUSION"),false);
+	cv1kV8Fusion=cv1kC48Enabled && cv1kC42Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V8_FUSION"));
 
 	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
 		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
