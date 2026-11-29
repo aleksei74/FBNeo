@@ -125,7 +125,7 @@ static void SlotGuard(){
 	Sh3Cv1kFrameFence(false);
 	puts("V4B delay-slot exclusion PASS");
 }
-int main(){
+static int RunV4BTests(){
 	setvbuf(stdout,NULL,_IOLBF,0);
 	StatusMatrix();SlotGuard();
 	const auto a=StatusLoop(0),b=StatusLoop(1),c=StatusLoop(2);
@@ -145,3 +145,7 @@ int main(){
 	setenv("FBNEO_CV1K_V4B_SR","1",1);
 	return RunC48Tests();
 }
+
+#ifndef SH3_V4C_TEST
+int main(){return RunV4BTests();}
+#endif

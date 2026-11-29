@@ -92,12 +92,13 @@ static bool cv1kC3Enabled;
 // C4 pinned descriptors, one native body per promoted guest entry.
 // The generated entry gate checks both an exact validation token and
 // the live backing-page generation, even for an old incoming edge.
-struct Cv1kC4Edge {UINT32 pc,at,linked,next;};
+struct Cv1kC4Edge {UINT32 pc,at,linked,next;bool reuseSafe;};
 struct Cv1kC4Block {
 	Sh3V2::GlobalStamp stamp;
 	uint64_t mapVersion;
 	const UINT16 *source;
-	UINT32 pc,offset;
+	UINT32 pc,offset,reuseOffset;
+	UINT16 reloadMask;
 	UINT16 ops[Sh3Native::MaxOps];
 	UINT8 count,body,watch,edges;
 	bool active,trusted;
@@ -111,6 +112,20 @@ static_assert(sizeof(Cv1kC4Target)==16 && offsetof(Cv1kC4Target,entry)==8,"C4 in
 static constexpr unsigned Cv1kC4MaxBlocks=Cv1kV2Entries;
 static constexpr unsigned Cv1kC4MapSize=8192;
 static Cv1kC4Block *cv1kC4Blocks;
+struct Cv1kV4CProfile {Sh3V2::V4CEdgeProfile live;uint64_t previous[3];};
+static Cv1kV4CProfile *cv1kV4CProfiles;
+static bool cv1kV4CReuse;
+// Both emitters allocate non-hot GPRs in ascending guest-register
+// order to w9..w15. The target's list must be a nonempty prefix of
+// the source's list, not merely a subset.
+static bool Cv1kV4CCompatible(unsigned source,unsigned target){
+	if(!target)return false;
+	while(target){
+		if(!source || (source&-source)!=(target&-target))return false;
+		source&=source-1;target&=target-1;
+	}
+	return true;
+}
 static Cv1kC4Target *cv1kC4Map;
 static unsigned cv1kC4Count,cv1kC4Unknown,cv1kC4EagerBudget,cv1kC4MinOps;
 static bool cv1kC4Enabled,cv1kC4FrameOption,cv1kC4InFrame,cv1kC4LastInFrame,cv1kV2RepeatOnly;
@@ -351,6 +366,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -437,6 +453,9 @@ static bool Cv1kV2Enable(){
 	cv1kC48Port=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_PJDR"),true);
 	cv1kC48InlineIdle=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_INLINE_IDLE"),true);
 	cv1kV4BStatus=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4B_SR"),true);
+	cv1kV4CReuse=cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_REUSE"),false);
+	if(cv1kC48Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V4C_PROFILE"),false))
+		cv1kV4CProfiles=new(std::nothrow) Cv1kV4CProfile[Cv1kC4MaxBlocks*3]();
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -681,11 +700,43 @@ static void Cv1kC4MapTarget(const Cv1kC4Block &d){
 	auto &slot=cv1kC4Map[Cv1kC4MapIndex(d.pc)];
 	if(slot.entry!=entry)slot={d.pc,0,entry};
 }
-static void Cv1kC4Patch(Cv1kC4Edge &edge,const Cv1kC4Block *target){
+static void Cv1kC4Patch(Cv1kC4Block &source,Cv1kC4Edge &edge,const Cv1kC4Block *target){
 	const UINT32 id=target?unsigned(target-cv1kC4Blocks)+1:0;
 	if(edge.linked==id)return;
-	if(cv1kV2Code.PatchBranch(edge.at,target?target->offset:edge.at+4)){
+	const bool compatible=target && edge.reuseSafe && Cv1kV4CCompatible(source.reloadMask,target->reloadMask);
+	const bool reuse=cv1kV4CReuse && compatible && target->reuseOffset;
+	const UINT32 dest=target?(reuse?target->reuseOffset:target->offset):edge.at+4;
+	if(cv1kV2Code.PatchBranch(edge.at,dest)){
 		edge.linked=id;++cv1kV2Stats.globalPatched;
+		if(cv1kV4CProfiles){
+			auto &p=cv1kV4CProfiles[(&source-cv1kC4Blocks)*3+(&edge-source.edge)];
+			p.live.mode=!target?0:compatible?2:1;
+		}
+	}
+}
+static void Cv1kV4CReport(){
+	if(!cv1kV4CProfiles)return;
+	struct Hot {UINT64 total;UINT32 block,edge;UINT64 modes[3];};
+	Hot hot[12]={};UINT64 totals[3]={};
+	for(unsigned i=0;i<cv1kC4Count;i++)for(unsigned j=0;j<cv1kC4Blocks[i].edges;j++){
+		auto &p=cv1kV4CProfiles[i*3+j];Hot h={};h.block=i;h.edge=j;
+		for(unsigned k=0;k<3;k++){
+			h.modes[k]=p.live.count[k]-p.previous[k];p.previous[k]=p.live.count[k];
+			totals[k]+=h.modes[k];h.total+=h.modes[k];
+		}
+		for(unsigned k=0;h.total && k<12;k++)if(h.total>hot[k].total){
+			for(unsigned m=11;m>k;m--)hot[m]=hot[m-1];
+			hot[k]=h;break;
+		}
+	}
+	bprintf(PRINT_UI,_T("CV1K V4C edges: cold %llu linked %llu compatible %llu reuse %u epoch %llu\n"),
+		(unsigned long long)totals[0],(unsigned long long)totals[1],(unsigned long long)totals[2],
+		unsigned(cv1kV4CReuse),(unsigned long long)cv1kV2Stats.resets);
+	for(const auto &h:hot)if(h.total){
+		const auto &d=cv1kC4Blocks[h.block];const auto &e=d.edge[h.edge];
+		bprintf(PRINT_UI,_T("CV1K V4C hot: from %08x to %08x cold %llu linked %llu compatible %llu mask %04x safe %u\n"),
+			d.pc,e.pc,(unsigned long long)h.modes[0],(unsigned long long)h.modes[1],
+			(unsigned long long)h.modes[2],unsigned(d.reloadMask),unsigned(e.reuseSafe));
 	}
 }
 // Reverse edge chains are stable until the executable cache resets.
@@ -695,7 +746,7 @@ static void Cv1kC41Incoming(Cv1kC4Block &d,const Cv1kC4Block *target){
 	for(unsigned link=p->incoming[Cv1kC41Index(d.pc)];link;){
 		auto &src=cv1kC4Blocks[(link-1)/3];
 		auto &edge=src.edge[(link-1)%3];link=edge.next;
-		if(src.active && (!target || src.mapVersion==cv1kV2MapVersion))Cv1kC4Patch(edge,target);
+		if(src.active && (!target || src.mapVersion==cv1kV2MapVersion))Cv1kC4Patch(src,edge,target);
 	}
 }
 static void Cv1kC4Disable(Cv1kC4Block &d){
@@ -712,7 +763,7 @@ static void Cv1kC4Disable(Cv1kC4Block &d){
 	for(unsigned i=0;i<cv1kC4Count;i++){
 		auto &src=cv1kC4Blocks[i];
 		if(src.active)for(unsigned j=0;j<src.edges;j++)
-			if(src.edge[j].linked==id)Cv1kC4Patch(src.edge[j],NULL);
+			if(src.edge[j].linked==id)Cv1kC4Patch(src,src.edge[j],NULL);
 	}
 }
 // Exact short snapshots; memcpy permits unaligned source and never
@@ -819,6 +870,10 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
 	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
 	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;
+	global.v4cReuse=cv1kV4CReuse;
+	if(cv1kV4CProfiles)for(unsigned i=0;i<3;i++){
+		auto &p=cv1kV4CProfiles[cv1kC4Count*3+i];p={};global.v4cProfile[i]=&p.live;
+	}
 	if(cv1kC42Enabled && !terminal){
 		// Classify the actual reason the emitter could not extend.
 		global.sequentialReason=body==available?12:
@@ -844,9 +899,10 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		cv1kV2Full=true;++cv1kV2Stats.full;++cv1kV2Stats.globalFull;
 		return true;
 	}
-	d.edges=global.count;
+	d.edges=global.count;d.reloadMask=global.v4cReloadMask;
+	if(global.v4cReuseEntry)d.reuseOffset=d.offset+UINT32((global.v4cReuseEntry-words)*4);
 	for(unsigned i=0;i<d.edges;i++)
-		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0};
+		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0,0,global.v4cSafeEdge[i]};
 	Cv1kC43MarkCode(watch,pc,d.verifyCount*2);
 	if(d.coherent==1)++cv1kV2Stats.c45RamBlocks;
 	if(d.coherent==2)++cv1kV2Stats.c45RomBlocks;
@@ -872,13 +928,13 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 				e.next=head;head=(globalID-1)*3+i+1;
 			}
 		}
-		if(auto *t=Cv1kC4Find(e.pc))Cv1kC4Patch(e,t);
+		if(auto *t=Cv1kC4Find(e.pc))Cv1kC4Patch(d,e,t);
 	}
 	if(cv1kC41Pages)Cv1kC41Incoming(d,&d);
 	else for(unsigned i=0;i+1<cv1kC4Count;i++){
 		auto &src=cv1kC4Blocks[i];
 		if(src.active && src.mapVersion==cv1kV2MapVersion)
-			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src.edge[j],&d);
+			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src,src.edge[j],&d);
 	}
 	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;
 	if(cv1kV4BStatus)for(unsigned i=0;i<body;i++)if(Sh3V2::V4BStatus(code[i])){

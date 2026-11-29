@@ -178,11 +178,19 @@ inline bool SlotWritesEA(uint16_t op){
 		!((op>>12)==6&&(op&15)>=4);
 }
 struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
+// Optional per-edge diagnostics. Only the emulation thread writes
+// mode and counters, and code cache reset discards the pinned entries.
+struct V4CEdgeProfile {uint64_t count[3];uint32_t mode;};
+static_assert(offsetof(V4CEdgeProfile,mode)==24,"V4C profile ABI");
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
 	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch,c48DMA,c48Port,c48InlineIdle,v4bSR;
 	unsigned sequentialReason;
+	bool v4cReuse,v4cSafeEdge[3];
+	uint16_t v4cReloadMask;
+	uint32_t *v4cReuseEntry;
+	V4CEdgeProfile *v4cProfile[3];
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 enum GuardKind {GuardOther,GuardP4,GuardAlign,GuardHandler,GuardWatch,GuardDT,GuardOdd,GuardSR,GuardKinds};
@@ -749,10 +757,25 @@ public:
 			if(global){Imm(6,why);*p_++=0xb900fac6u;} // str w6,[x22,#248]
 		};
 		auto cold=[&](uint32_t target,unsigned why=2){Imm32(16,target);reason(why);*p_++=0xd65f03c0u;};
-		auto edge=[&](uint32_t target,unsigned why=5){
+		auto edge=[&](uint32_t target,unsigned why=5,bool reuseSafe=true){
 			if(global){
 				if(global->count>=3){failed_=true;return;}
-				global->patch[global->count]=p_;global->target[global->count++]=target;
+				const unsigned e=global->count;
+				global->v4cSafeEdge[e]=reuseSafe;
+				if(auto *profile=global->v4cProfile[e]){
+					// Diagnostic only: count actual transfers, classified by
+					// the current patch mode. No guest register/flags touched.
+					const uint64_t a=(uintptr_t)profile;
+					for(unsigned i=0;i<4;i++)
+						*p_++=(i?0xf2800000u:0xd2800000u)|(i<<21)|
+							(uint32_t((a>>(16*i))&65535)<<5)|6;
+					LdrW(7,6,24);
+					*p_++=0x8b070cc6u; // add x6,x6,x7,lsl #3
+					LdrX(7,6,0);
+					*p_++=0x910004e7u; // add x7,x7,#1
+					*p_++=0xf90000c7u; // str x7,[x6]
+				}
+				global->patch[e]=p_;global->target[global->count++]=target;
 				*p_++=0x14000001u; // initially branch to its own cold tail
 				cold(target,global->paged?why:2);
 			}else if(member(target)){edges[nEdge++]={p_,target,false};*p_++=0x14000000u;}
@@ -831,7 +854,27 @@ public:
 			if(global)dynamicEdge(8);else *p_++=0xd65f03c0u;
 		};
 		// All incoming B/BR/RAS edges hit the same validity and cycle gate.
+		// V4C may reuse matching scratch GPR bindings on a direct static
+		// edge. The source has already flushed; the target still checks
+		// its own stamp, live generation and cycle budget before any op.
+		auto loadBindings=[&](){
+			for(unsigned g=0,h=9;g<16;g++){
+				if(g<5)reg_[g]=23+g;
+				else if(g==15)reg_[g]=28;
+				else if(used_&(1u<<g)){
+					reg_[g]=h++;
+					LdrW(reg_[g],19,g*4);
+				}
+			}
+		};
 		*p_++=0xd50324dfu;
+		if(global){
+			global->v4cReloadMask=used_&~ResidentHotMask;
+			if(global->v4cReuse){
+				loadBindings();
+				if(global->v4cReloadMask)global->v4cReuseEntry=p_;
+			}
+		}
 		uint32_t *stampLoad=NULL,*epochMiss=NULL,*genMiss=NULL;
 		if(global){
 			stampLoad=p_++; // ldr x17, literal address of pinned stamp
@@ -849,14 +892,7 @@ public:
 		const unsigned worst=count+prefix[body]+(terminal?ExtraCycles(ops[body]):0);
 		*p_++=0x710003bfu|(worst<<10); // cmp w29,#maxCost
 		uint32_t *budget=p_++;
-		for(unsigned g=0,h=9;g<16;g++){
-			if(g<5)reg_[g]=23+g;
-			else if(g==15)reg_[g]=28;
-			else if(used_&(1u<<g)){
-				reg_[g]=h++;
-				LdrW(reg_[g],19,g*4);
-			}
-		}
+		if(!global || !global->v4cReuse)loadBindings();
 		for(unsigned i=0;i<body;i++)if(!Emit(ops[i],i))return false;
 		uint32_t *notTaken=terminal?EmitTerminal(ops[body],ops,body,count):NULL;
 		if(failed_)return false;
@@ -1004,7 +1040,7 @@ public:
 				const int32_t bytes=int32_t(p_-rasAdr)*4;
 				*rasAdr=0x10000010u|((uint32_t(bytes)&3)<<29)|(((uint32_t(bytes)>>2)&0x7ffffu)<<5);
 				*p_++=0xd50324dfu; // RAS indirect branch target
-				edge(rasGuest,8);
+				edge(rasGuest,8,false); // caller bindings do not survive the callee
 			}
 			BC(epochMiss,p_,1);BC(genMiss,p_,1);cold(pc,1);
 			if((p_-stampLoad)&1)*p_++=0xd503201fu;
