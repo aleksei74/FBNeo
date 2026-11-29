@@ -63,6 +63,9 @@ static UINT8 *cv1kV2TrustedRam,*cv1kV2TrustedRom;
 static UINT32 cv1kV2TrustedRamSize;
 static uintptr_t cv1kV2ScratchRam;
 static bool cv1kV2ScratchWatched;
+// Explicit CV1000 driver contract: main handler 0 has a pure
+// not-busy EPIC12 status read and two constant long registers.
+static const INT32 *cv1kC47Busy;
 static bool cv1kV2VerifyAlways;
 // C45: exact physical backing snapshots at the existing synchronous
 // frame fence. Sparse, allocated only for registered full-size pages.
@@ -142,6 +145,7 @@ static void Cv1kV2BindWritePage(unsigned id){
 	}
 }
 static void Cv1kV2RevokeTrust(){
+	cv1kC47Busy=NULL;
 	if(cv1kV2TrustedRam || cv1kV2TrustedRom || cv1kV2ScratchRam)++cv1kV2MapVersion;
 	cv1kV2TrustedRam=cv1kV2TrustedRom=NULL;cv1kV2TrustedRamSize=0;
 	cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
@@ -219,7 +223,7 @@ static void Cv1kV2WatchReset(){
 	Cv1kC45ClearShadow();cv1kC45Ram=cv1kC45Rom=false;
 	cv1kC45Scans=cv1kC45CellsScanned=cv1kC45CellsChanged=cv1kC45RomCells=cv1kC45RamCells=0;
 	delete[] cv1kV2WatchStorage;cv1kV2WatchStorage=cv1kV2WriteWatch=NULL;
-	cv1kC43FineWatch=cv1kC46ExactWatch=cv1kC46PageHash=false;Cv1kC43ClearCells();
+	cv1kC43FineWatch=cv1kC46ExactWatch=cv1kC46PageHash=false;cv1kC47Busy=NULL;Cv1kC43ClearCells();
 	cv1kV2WatchCount=0;cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
 	memset(cv1kV2Generations,0,sizeof(cv1kV2Generations));
 	++cv1kV2MapVersion;++cv1kV2SliceEpoch;cv1kV2VerifyAlways=true;
@@ -227,7 +231,7 @@ static void Cv1kV2WatchReset(){
 static void Cv1kV2WatchEnable(){
 	cv1kV2VerifyAlways=Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_VERIFY_ALWAYS"),false);
 	if(!Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_WRITE_AUDIT"),true))return;
-	cv1kV2WriteWatch=cv1kV2WatchStorage=new(std::nothrow) UINT8[Cv1kV2WatchMapSize]();
+	cv1kV2WriteWatch=cv1kV2WatchStorage=new(std::nothrow) UINT8[Cv1kV2WatchMapSize+1]();
 }
 // During an interpreter-only synchronous CPU frame, no native code
 // can execute. Restore ownership and force a fresh exact validation
@@ -255,7 +259,7 @@ static void Cv1kV2TrustScratch(UINT8 *ram,UINT32 size){
 	cv1kV2ScratchRam=0;cv1kV2ScratchWatched=false;
 	if(!cv1kV2WriteWatch || !(cv1kV2TrackedHandlers&1u) || !ram || size!=0x4000)return;
 	const unsigned page=0xf0000000u>>SH3_SHIFT;
-	if(MemMapW[page]!=ram || MemMapR[page]!=ram || MemMapF[page]!=ram)return;
+	if(MemMapW[page]!=ram || MemMapR[page]!=ram || MemMapRL[page]!=ram || MemMapF[page]!=ram)return;
 	cv1kV2ScratchRam=(uintptr_t)ram;
 	for(unsigned i=0;i<cv1kV2WatchCount;i++)
 		if(Cv1kV2RangesOverlap(cv1kV2WatchPages[i],SH3_PAGE_SIZE,cv1kV2ScratchRam,size))

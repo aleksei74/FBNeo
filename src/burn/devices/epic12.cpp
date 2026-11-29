@@ -1944,6 +1944,9 @@ void epic12_draw_screen(UINT8 &recalc_palette)
 // Only busy status is stable during a CPU timer slice. The busy flag
 // is written on the CPU thread by submit/reset/the blitter timer, not
 // by the asynchronous raster workers. Match the existing read's burn.
+// CPU-thread-owned status. Native direct reads are permitted only
+// when not busy; the original busy read's cycle burn is not bypassed.
+const INT32 *epic12_direct_busy_state(){return &m_blitter_busy;}
 bool epic12_poll_peek(UINT32 offset,UINT32 *value,INT32 *extraCycles)
 {
 	if(offset!=0x10)return false;

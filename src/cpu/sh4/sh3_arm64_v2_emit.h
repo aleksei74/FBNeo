@@ -175,7 +175,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44,frameToken,c46,exactWatch,c47,c47Compact,c47IO,c47Scratch;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -209,11 +209,13 @@ class CompactEmitter {
 	Fixup fix_[CompactMaxOps*7];
 	struct IdleFixup {uint32_t *at,*resume;uint8_t done;};
 	IdleFixup idle_[CompactMaxOps];
+	struct P4Fixup {uint32_t *at,*resume;uint8_t done,size;};
+	P4Fixup p4_[CompactMaxOps];
 	struct WatchFixup {uint32_t *at,*resume;};
 	WatchFixup watch_[CompactMaxOps];
 	struct ExactFixup {uint32_t *at,*resume;uint8_t done,size;};
 	ExactFixup exact_[CompactMaxOps];
-	unsigned fixCount_,idleCount_,watchCount_,exactCount_;
+	unsigned fixCount_,idleCount_,watchCount_,exactCount_,p4Count_;
 	uint32_t *entrySR_;
 	bool failed_;
 	static uint32_t Mov(unsigned d,unsigned s){return 0x2a0003e0u|(s<<16)|d;}
@@ -266,9 +268,16 @@ class CompactEmitter {
 		return 0;
 	}
 	void ResolveAddress(unsigned size,bool store,unsigned done){
-		// P4 is deliberately interpreted, not masked to ordinary RAM.
+		// P4 is never masked to ordinary RAM. C47 may rescue an exact
+		// registered scratch access; otherwise use the original handler.
 		*p_++=0x531d7e08u; // lsr w8,w16,#29
-		*p_++=0x71001d1fu;Guard(0,done,GuardP4);
+		*p_++=0x71001d1fu;
+		P4Fixup *scratch=NULL;
+		if(global_ && global_->c47Scratch){
+			if(p4Count_>=CompactMaxOps){failed_=true;return;}
+			uint32_t *at=p_++;*at=0;
+			scratch=&p4_[p4Count_++];*scratch={at,NULL,uint8_t(done),uint8_t(size)};
+		}else Guard(0,done,GuardP4);
 		*p_++=0x12007207u; // and w7,w16,#AM
 		if(size){*p_++=size==1?0x720000ffu:0x720004ffu;Guard(1,done,GuardAlign);}
 		*p_++=0x53107ce8u; // lsr w8,w7,#16
@@ -284,6 +293,7 @@ class CompactEmitter {
 			uint32_t *at=p_++;*at=0;
 			idle_[idleCount_++]={at,p_,uint8_t(done)};
 		}else Guard(3,done,GuardHandler);
+		if(scratch)scratch->resume=p_;
 		*p_++=0x12003ce7u; // page offset
 		if(!size)*p_++=0x520000e7u; // byte lane swap
 	}
@@ -413,8 +423,13 @@ class CompactEmitter {
 			*p_++=0x53185d08u; // lsl w8,w8,#8
 			*p_++=0x33083ce8u; // bfxil w8,w7,#8,#8
 			LdrX(6,MemBase(),280);
-			*p_++=0x386868c8u; // ldrb w8,[x6,x8]
-			*p_++=0x7100011fu;
+			if(global_->c47Compact && global_->exactWatch){
+				*p_++=0x386868c6u; // preserve the physical cell index w8
+				*p_++=0x710000dfu; // cmp w6,#0
+			}else{
+				*p_++=0x386868c8u;
+				*p_++=0x7100011fu;
+			}
 			if(global_->exactWatch){
 				if(exactCount_>=CompactMaxOps){failed_=true;return;}
 				uint32_t *at=p_++;*at=0;
@@ -563,7 +578,7 @@ class CompactEmitter {
 public:
 	explicit CompactEmitter(uint32_t *p):p_(p),reg_{},used_(0),dirty_(0),
 		sr_(false),writeSR_(false),extended_(false),audit_(false),repeat_(false),resident_(false),fineAudit_(false),pc_(0),global_(NULL),maps_(0),mapReg_{31,31,31},codeReg_(31),sizeReg_(31),
-		fix_{},idle_{},watch_{},exact_{},fixCount_(0),idleCount_(0),watchCount_(0),exactCount_(0),entrySR_(NULL),failed_(false){}
+		fix_{},idle_{},p4_{},watch_{},exact_{},fixCount_(0),idleCount_(0),watchCount_(0),exactCount_(0),p4Count_(0),entrySR_(NULL),failed_(false){}
 	uint32_t *End()const{return p_;}
 	bool Wide()const{return resident_||repeat_||__builtin_popcount(unsigned(used_))>7;}
 	bool Build(const uint16_t *ops,unsigned count,uint32_t pc=0,unsigned terminal=~0u,bool extended=false,bool audit=false,bool repeat=false,bool fineAudit=false){
@@ -880,9 +895,22 @@ public:
 			}
 		}
 		BC(budget,p_,3);cold(pc,3);
+		auto ioCall=[&](unsigned mode,unsigned done,unsigned kind,uint32_t *resume){
+			*p_++=0xf900aadeu; // save resident link
+			Imm(8,mode);LdrX(6,MemBase(),328);
+			*p_++=0xd63f00c0u; // blr x6, shared cold resolver
+			*p_++=0xf940aadeu; // restore resident link before any exit
+			*p_++=0xf100023fu;Guard(0,done,kind);
+			uint32_t *jump=p_++;B(jump,resume);
+		};
+		for(unsigned i=0;i<p4Count_;i++){
+			const auto &r=p4_[i];BC(r.at,p_,0);
+			ioCall(8|r.size,r.done,GuardP4,r.resume);
+		}
 		for(unsigned i=0;i<idleCount_;i++){
 			const auto &r=idle_[i];
 			BC(r.at,p_,3);
+			if(global && global->c47IO){ioCall(2,r.done,GuardHandler,r.resume);continue;}
 			*p_++=0x7130011fu;Guard(1,r.done,GuardHandler);
 			LdrX(17,MemBase(),48);
 			*p_++=0xf100023fu;Guard(0,r.done,GuardHandler);
@@ -896,11 +924,15 @@ public:
 		for(unsigned i=0;i<exactCount_;i++){
 			const auto &r=exact_[i];
 			BC(r.at,p_,1);
-			*p_++=0x12007208u; // and w8,w16,#AM
-			*p_++=0x53107d08u; // lsr w8,w8,#16
-			LdrX(6,MemBase(),64);
-			*p_++=0x386868c8u; // watch ID
-			*p_++=0x53144d08u; // lsl w8,w8,#12
+			if(global && global->c47Compact){
+				*p_++=0x531c6d08u; // lsl w8,w8,#4; physical cell -> bitmap byte
+			}else{
+				*p_++=0x12007208u; // and w8,w16,#AM
+				*p_++=0x53107d08u; // lsr w8,w8,#16
+				LdrX(6,MemBase(),64);
+				*p_++=0x386868c8u; // watch ID
+				*p_++=0x53144d08u; // lsl w8,w8,#12
+			}
 			*p_++=0x33043ce8u; // bfxil w8,w7,#4,#12
 			LdrX(6,MemBase(),296);
 			*p_++=0x386868c8u; // exact occupancy byte
@@ -914,15 +946,36 @@ public:
 		}
 		if(failed_)return false;
 		uint32_t *stub[CompactMaxOps][GuardKinds]={};
+		uint32_t *shared[CompactMaxOps*GuardKinds];unsigned nShared=0;
 		for(unsigned i=0;i<fixCount_;i++){
 			const unsigned d=fix_[i].done;
 			const unsigned k=global && global->c46?fix_[i].kind:0;
 			if(!stub[d][k]){
-				stub[d][k]=p_;flush();debit(d,d+prefix[d],false);
-				if(d)Imm32(1,pc+d*2);
-				cold(pc+d*2,global && global->c46?20+k:4);
+				stub[d][k]=p_;
+				if(global && global->c47Compact){
+					// All partial exits share the same flush/PC/cycle tail.
+					// Encoded cost fits 8 bits for <=64 guest operations.
+					if(d+prefix[d]>255)return false;
+					Imm32(6,(20+k)|(d<<8)|((d+prefix[d])<<16));
+					shared[nShared++]=p_;*p_++=0;
+				}else{
+					if(global && global->c47)*p_++=0xb90136d0u; // original effective address
+					flush();debit(d,d+prefix[d],false);
+					if(d)Imm32(1,pc+d*2);
+					cold(pc+d*2,global && global->c46?20+k:4);
+				}
 			}
 			BC(fix_[i].at,stub[d][k],fix_[i].cond);
+		}
+		if(nShared){
+			for(unsigned i=0;i<nShared;i++)B(shared[i],p_);
+			*p_++=0xb90136d0u; // guardAddress
+			*p_++=0x12001cc7u;*p_++=0xb900fac7u; // reason
+			*p_++=0x53083cc7u;*p_++=0x53105cc8u; // completed ops, cost
+			*p_++=0x0b070063u;*p_++=0x4b0803bdu;
+			Imm32(16,pc);*p_++=0x0b070610u; // exact failed instruction PC
+			*p_++=0x710000ffu;*p_++=0x1a811201u; // preserve ppc on zero-op exit
+			flush();*p_++=0xd65f03c0u;
 		}
 		if(global){
 			if(rasAdr){

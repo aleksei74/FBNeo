@@ -830,6 +830,7 @@ static INT32 DrvInit()
 	ymz770_set_volume(2.0);
 	ymz770_set_buffered(Sh3TotalCycles, SH3_CLOCK);
 	DrvDoReset();
+	Sh3SetCv1kReadyRead(epic12_direct_busy_state(),main_read_long);
 
 	return 0;
 }

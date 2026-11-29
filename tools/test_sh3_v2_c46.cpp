@@ -109,7 +109,9 @@ static Snapshot SameCellLoop(unsigned mode,bool enabled,UINT64 &guards,UINT64 &g
 	guards=cv1kV2Stats.globalGuard;groups=cv1kV2Stats.globalGroups;precise=cv1kV2Stats.c46PreciseStores;
 	return Snap(0);
 }
+#ifndef SH3_V2_C47_TEST
 int main(){
+	setenv("FBNEO_CV1K_V2_C47","0",1);
 	setvbuf(stdout,NULL,_IOLBF,0);
 	for(unsigned size=0;size<3;size++)ExactStore(size);
 	puts("C46 byte/word/long, alias, second-halfword overlap, P4/align/handler guards PASS");
@@ -131,3 +133,5 @@ int main(){
 	puts("C46 exact guard and previous coherence/branch tests PASS");
 	return 0;
 }
+
+#endif

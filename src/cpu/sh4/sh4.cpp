@@ -647,6 +647,15 @@ static bool Cv1kIsIdlePage(UINT8 *page)
 }
 // CV1000 Type B/C mirrors 8 MiB across 16 MiB; Type D has 16 MiB.
 // Do not infer these mappings from the guest address alone.
+void Sh3SetCv1kReadyRead(const INT32 *busy,pSh3ReadLongHandler handler)
+{
+#if SH3_NATIVE_V2
+	cv1kC47Busy=(busy && handler && ReadLong[0]==handler &&
+		(cv1kV2TrackedHandlers&1u) && (uintptr_t)MemMapRL[0x1800]==0)?busy:NULL;
+#else
+	(void)busy;(void)handler;
+#endif
+}
 void Sh3SetCv1kCacheRAM(UINT8 *ram,UINT32 size)
 {
 	Cv1kV2TrustScratch(ram,size);
@@ -4689,6 +4698,23 @@ void Sh3Cv1kV2Report()
 		(unsigned long long)s.c46Guard[Sh3V2::GuardAlign],(unsigned long long)s.c46Guard[Sh3V2::GuardHandler],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardWatch],(unsigned long long)s.c46Guard[Sh3V2::GuardDT],
 		(unsigned long long)s.c46Guard[Sh3V2::GuardOdd],(unsigned long long)s.c46PreciseStores);
+	if(cv1kC47Enabled){
+		bprintf(PRINT_UI,_T("CV1K C47 io: direct %llu scratch %llu idle %llu samples %llu\n"),
+			(unsigned long long)s.c47DirectIO,(unsigned long long)s.c47DirectScratch,
+			(unsigned long long)s.c47DirectIdle,(unsigned long long)s.c47Samples);
+		for(unsigned i=0;i<33;i++)if(s.c47Region[i])
+			bprintf(PRINT_UI,_T("CV1K C47 region: %02x samples %llu\n"),i,(unsigned long long)s.c47Region[i]);
+		bool printed[Cv1kC47HotSize]={};
+		for(unsigned k=0;k<8;k++){
+			unsigned best=Cv1kC47HotSize;
+			for(unsigned i=0;i<Cv1kC47HotSize;i++)if(!printed[i]&&cv1kC47Hot[i].count &&
+				(best==Cv1kC47HotSize||cv1kC47Hot[i].count-cv1kC47Hot[i].error>cv1kC47Hot[best].count-cv1kC47Hot[best].error))best=i;
+			if(best==Cv1kC47HotSize)break;
+			printed[best]=true;const auto &h=cv1kC47Hot[best];
+			bprintf(PRINT_UI,_T("CV1K C47 hot: pc %08x op %04x slot %04x addr %08x count %llu error %llu\n"),
+				h.pc,h.op,h.slot,h.address,(unsigned long long)h.count,(unsigned long long)h.error);
+		}
+	}
 #endif
 }
 
@@ -4807,7 +4833,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?(cv1kC45Enabled?(cv1kC46Enabled?_T("enabled (stage C-4.6, exact store guards and profiling)"):_T("enabled (stage C-4.5, coherent code fences and kernel classification)")):_T("enabled (stage C-4.4, relative branches and early guard)")):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?(cv1kC43Enabled?(cv1kC44Enabled?(cv1kC45Enabled?(cv1kC46Enabled?(cv1kC47Enabled?_T("enabled (stage C-4.7, compact guards and safe I/O)"):_T("enabled (stage C-4.6, exact store guards and profiling)")):_T("enabled (stage C-4.5, coherent code fences and kernel classification)")):_T("enabled (stage C-4.4, relative branches and early guard)")):_T("enabled (stage C-4.3, regression recovery)")):_T("enabled (stage C-4.2, extended arithmetic and cold exits)")):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
@@ -4832,6 +4858,9 @@ void Sh3SetCv1kNative(INT32 enable)
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
 	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
+	if(cv1kC47Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.7: shared guard exits %s, pure I/O %s, scratch %s, sampled I/O %s\n"),
+		cv1kC47Compact?_T("enabled"):_T("disabled"),cv1kC47IO?_T("enabled"):_T("disabled"),
+		cv1kC47Scratch?_T("enabled"):_T("disabled"),cv1kC47Profile?_T("enabled"):_T("disabled"));
 	if(cv1kC46Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.6: exact halfword store guard %s, host page hash %s\n"),
 		cv1kC46ExactWatch?_T("enabled"):_T("disabled"),cv1kC46PageHash?_T("enabled"):_T("disabled"));
 	if(cv1kC45Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.5: exact scoped backing snapshots RAM %s ROM %s, kernel classification %s\n"),

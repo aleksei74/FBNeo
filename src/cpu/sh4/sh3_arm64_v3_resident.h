@@ -1,4 +1,5 @@
-// C-3 resident region ABI. No calls inside a published region.
+// C-3 resident region ABI. No C/C++ calls inside a published region.
+// C47 cold A64 resolver preserves the resident register/link ABI.
 #ifndef FBNEO_SH3_ARM64_V3_RESIDENT_H
 #define FBNEO_SH3_ARM64_V3_RESIDENT_H
 namespace Sh3V2 {
@@ -16,13 +17,18 @@ struct ResidentContext {
 	const uint8_t *fineWatch;
 	uint64_t frameToken;
 	const uint8_t *exactWatch;
-	uint32_t preciseStores;
+	uint32_t preciseStores,guardAddress;
+	const uint8_t *scratch;
+	const int32_t *blitterBusy;
+	const void *ioHelper;
+	uint64_t savedLink;
+	uint32_t directIO,directScratch,directIdle;
 
 };
 static_assert(offsetof(ResidentContext,remaining)==80 &&
 	offsetof(ResidentContext,ras)==96 && offsetof(ResidentContext,dynamicSite)==224 &&
 	offsetof(ResidentContext,token)==232 && offsetof(ResidentContext,dynamicMap)==240 &&
-	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272 && offsetof(ResidentContext,fineWatch)==280 && offsetof(ResidentContext,frameToken)==288 && offsetof(ResidentContext,exactWatch)==296 && offsetof(ResidentContext,preciseStores)==304,
+	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272 && offsetof(ResidentContext,fineWatch)==280 && offsetof(ResidentContext,frameToken)==288 && offsetof(ResidentContext,exactWatch)==296 && offsetof(ResidentContext,preciseStores)==304 && offsetof(ResidentContext,guardAddress)==308 && offsetof(ResidentContext,scratch)==312 && offsetof(ResidentContext,blitterBusy)==320 && offsetof(ResidentContext,ioHelper)==328 && offsetof(ResidentContext,savedLink)==336 && offsetof(ResidentContext,directIO)==344 && offsetof(ResidentContext,directScratch)==348 && offsetof(ResidentContext,directIdle)==352,
 	"resident context ABI");
 }
 extern "C" void fbneo_sh3_v3_enter(const void *,uint32_t *,uint32_t *,
@@ -105,6 +111,91 @@ ldp x19,x20,[sp],#112
 ret
 .cfi_endproc
 .size fbneo_sh3_v3_enter,.-fbneo_sh3_v3_enter
+.popsection
+)ASM");
+// Shared cold resolver, not a C call. Only scratch registers x6-x8,
+// x17 and LR are touched. x16 retains the original effective address.
+// Caller saves/restores its native trampoline link in the context.
+// Mode w8 bit 3 denotes P4, low two bits are access width.
+// Successful returns rejoin the ordinary endian/EA/store path.
+extern "C" void fbneo_sh3_c47_io();
+asm(R"ASM(
+.pushsection .text.fbneo_sh3_c47_io,"ax",%progbits
+.p2align 4
+.global fbneo_sh3_c47_io
+.hidden fbneo_sh3_c47_io
+.type fbneo_sh3_c47_io,%function
+fbneo_sh3_c47_io:
+.inst 0xd503245f
+tbnz w8,#3,.Lc47_scratch
+// Only long handler reads are routed here. No guest state changes.
+cmp x17,#1
+b.eq .Lc47_idle
+cbnz x17,.Lc47_fail
+ldr x6,[x22,#320]
+cbz x6,.Lc47_fail
+mov w8,#0x18000000
+sub w8,w7,w8
+cmp w8,#16
+b.eq .Lc47_ready
+cmp w8,#0x24
+b.eq .Lc47_ones
+cmp w8,#0x28
+b.ne .Lc47_fail
+.Lc47_ones:
+adr x17,.Lc47_allones
+sub x17,x17,x8
+b .Lc47_countio
+.Lc47_ready:
+ldr w6,[x6]
+cbnz w6,.Lc47_fail // busy read may burn cycles
+adr x17,.Lc47_readyword
+sub x17,x17,#16
+.Lc47_countio:
+ldr w6,[x22,#344]
+add w6,w6,#1
+str w6,[x22,#344]
+ret
+.Lc47_idle:
+lsr w8,w7,#16
+cmp w8,#0xc00
+b.ne .Lc47_fail
+ldr x17,[x22,#48]
+cbz x17,.Lc47_fail
+ldr w6,[x22,#56]
+cmp w7,w6
+b.eq .Lc47_fail // preserve the original PC-dependent cycle burn
+ldr w6,[x22,#352]
+add w6,w6,#1
+str w6,[x22,#352]
+ret
+.Lc47_scratch:
+mov w6,#0xf0000000
+sub w7,w16,w6
+cmp w7,#0x4000
+b.hs .Lc47_fail
+and w8,w8,#3
+mov w6,#1
+lsl w6,w6,w8
+sub w6,w6,#1
+tst w7,w6
+b.ne .Lc47_fail
+ldr x17,[x22,#312]
+cbz x17,.Lc47_fail
+// Registered, unaliased 16 KiB backing. Natural alignment and
+// range imply the complete 1/2/4 byte access lies within it.
+mov w8,#8192 // permanent unwatched sentinel in the native watch map
+ldr w6,[x22,#348]
+add w6,w6,#1
+str w6,[x22,#348]
+ret
+.Lc47_fail:
+mov x17,xzr
+ret
+.p2align 2
+.Lc47_readyword: .word 0x00100000
+.Lc47_allones: .word 0xffffffff
+.size fbneo_sh3_c47_io,.-fbneo_sh3_c47_io
 .popsection
 )ASM");
 #endif
