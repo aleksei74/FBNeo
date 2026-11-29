@@ -52,6 +52,7 @@ struct Cv1kV2Stats {
 	UINT64 c42Unsupported,c42Footprint,c42Limit,c42Terminal,c42Kernel,c42FastNegative,c42Samples,c42Tier3Built,c42Tier3Ops,c42ShortCompare;
 	UINT64 c43FineBlocks,c43CoarseBlocks,c43GenerationChecks,c43TokenChecks,c43BothChecks,c43AdmissionStopped;
 	UINT64 c43JitFrames,c43InterpFrames,c43BadWindows,c43Switches;
+	UINT64 c44Relative,c44Calls,c44EarlySwitches,c44EarlyChecks;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -126,7 +127,7 @@ static Cv1kC41Page **cv1kC41Pages;
 static Cv1kV2Slot *cv1kC41Slots;
 static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
 static unsigned cv1kC41FreeCount,cv1kC41PageCount;
-static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused;
+static bool cv1kC42Enabled,cv1kC43Enabled,cv1kC43Auto,cv1kC43Paused,cv1kC44Enabled,cv1kC44Early;
 static unsigned cv1kC43PauseFrames,cv1kC43Window,cv1kC43TrialFrames,cv1kC43Backoff;
 static UINT64 cv1kC43LastGroups,cv1kC43LastOps,cv1kC43LastChecks;
 static UINT64 cv1kC43WindowGroups,cv1kC43WindowOps,cv1kC43WindowChecks;
@@ -155,10 +156,20 @@ static void Cv1kC43Frame(bool on){
 		Cv1kC43PauseWatch(false);cv1kC43Paused=false;
 		return;
 	}
-	if(++cv1kC43TrialFrames<cv1kC43Window)return;
+	++cv1kC43TrialFrames;
+	const bool early=cv1kC44Early && cv1kC43TrialFrames<cv1kC43Window;
+	if(early && cv1kC43TrialFrames%30)return;
+	if(!cv1kC44Early && cv1kC43TrialFrames<cv1kC43Window)return;
 	const UINT64 groups=cv1kV2Stats.globalGroups-cv1kC43LastGroups;
 	const UINT64 ops=cv1kV2Stats.globalOps-cv1kC43LastOps;
 	const UINT64 checks=cv1kV2Stats.globalChecks-cv1kC43LastChecks;
+	// Strict early guard: much more conservative than the normal
+	// 120-frame rule. Do not discard a partial good window.
+	if(early){
+		++cv1kV2Stats.c44EarlyChecks;
+		if(groups<UINT64(cv1kC43TrialFrames)*12000 || ops>=groups*40)return;
+		++cv1kV2Stats.c44EarlySwitches;
+	}
 	cv1kC43LastGroups=cv1kV2Stats.globalGroups;
 	cv1kC43LastOps=cv1kV2Stats.globalOps;cv1kC43LastChecks=cv1kV2Stats.globalChecks;
 	cv1kC43WindowGroups=groups;cv1kC43WindowOps=ops;cv1kC43WindowChecks=checks;
@@ -296,7 +307,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
-	cv1kC43Enabled=cv1kC43Auto=false;Cv1kC43ResetPolicy();
+	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=false;Cv1kC43ResetPolicy();
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
 	cv1kV2Code.Reset();cv1kV2Stats={};cv1kV2Full=false;
@@ -356,6 +367,9 @@ static bool Cv1kV2Enable(){
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_FINE_WATCH"),true);
 	cv1kC43Auto=cv1kC43Enabled && cv1kC4FrameOption &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_AUTO"),true);
+	cv1kC44Enabled=cv1kC43Enabled && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C44"),true);
+	cv1kC44Early=cv1kC44Enabled && cv1kC43Auto &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_EARLY"),true);
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -531,9 +545,9 @@ static void Cv1kV2Reject(Cv1kV2Learn &learn){
 	learn.rejected=1;++cv1kV2Stats.rejected;++cv1kNativeRejected;
 	if(cv1kC41Pages)if(auto *p=Cv1kC41Get(learn.pc))p->policy[Cv1kC41Index(learn.pc)]=255;
 }
-static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,UINT32 pc){
+static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,UINT32 pc,bool relative=false){
 	const UINT16 op=code[body];
-	if(!cv1kV2Blocks || !Sh3V2::Terminal(op))return false;
+	if(!cv1kV2Blocks || !Sh3V2::GlobalTerminal(op,relative))return false;
 	// Match the original Flow exclusions. Even a not-taken condition
 	// is left to the interpreter when a taken edge could enter a kernel.
 	if((op>>8)==0x8b && (cv1kInterpLoopsEnabled || (op==0x8bfa && cv1kDataLoopsEnabled)))return false;
@@ -543,7 +557,7 @@ static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,U
 		!(cv1kC4Enabled?Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled):Sh3V2::SafeSlot(code[body+1])))return false;
 	const UINT16 slot=code[body+1];
 	const UINT32 next=pc+body*2+2;
-	const bool dynamic=Sh3V2::Dynamic(op);
+	const bool dynamic=Sh3V2::GlobalDynamic(op,relative);
 	const UINT32 distance=next-Sh3V2::StaticTarget(op,next-2);
 	const bool addSmall=(slot>>12)==7 && ((slot&255)==1||(slot&255)==2||(slot&255)==4);
 	if(cv1kDataLoopsEnabled &&
@@ -653,13 +667,13 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	while(body<available && (code[body]&0xf0ff)!=0x4011 &&
 		Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled) &&
 		Sh3V2::CompactEmitter::ResidentEligible(code,body+1,body+1))++body;
-	bool terminal=body<available && Cv1kV2Terminal(code,body,available,pc);
+	bool terminal=body<available && Cv1kV2Terminal(code,body,available,pc,cv1kC44Enabled);
 	unsigned count=body+(terminal?1+unsigned(Sh3V2::Delayed(code[body])):0);
-	if(terminal && !Sh3V2::CompactEmitter::ResidentEligible(code,count,body)){
+	if(terminal && !Sh3V2::CompactEmitter::ResidentEligible(code,count,body,cv1kC44Enabled)){
 		terminal=false;count=body;
 	}
-	if(terminal && cv1kV2SelfLoop && !Sh3V2::Dynamic(code[body]) &&
-		!Sh3V2::Call(code[body]) && Sh3V2::StaticTarget(code[body],pc+body*2)==pc){
+	if(terminal && cv1kV2SelfLoop && !Sh3V2::GlobalDynamic(code[body],cv1kC44Enabled) &&
+		!Sh3V2::GlobalCall(code[body],cv1kC44Enabled) && Sh3V2::StaticTarget(code[body],pc+body*2)==pc){
 		bool old=true;
 		for(unsigned i=0;i<body;i++)old&=Cv1kV2Candidate(code[i]);
 		if(Sh3V2::Delayed(code[body]))old&=Sh3V2::SafeSlot(code[body+1]);
@@ -681,12 +695,12 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	memcpy(d.ops,code,count*sizeof(UINT16));
 	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
 	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;global.paged=cv1kC41Pages!=NULL;
-	global.c42=cv1kC42Enabled;global.fineWatch=cv1kC43FineWatch;
+	global.c42=cv1kC42Enabled;global.fineWatch=cv1kC43FineWatch;global.c44=cv1kC44Enabled;
 	if(cv1kC42Enabled && !terminal){
 		// Classify the actual reason the emitter could not extend.
 		global.sequentialReason=body==available?12:
 			(code[body]&0xf0ff)==0x4011?14:
-			Sh3V2::Terminal(code[body])?13:
+			Sh3V2::GlobalTerminal(code[body],cv1kC44Enabled)?13:
 			Sh3V2::GlobalCandidate(code[body],true)?11:10;
 	}
 	unsigned nDT=0;
@@ -749,7 +763,13 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	}
 	++cv1kV2Stats.compactBuilt;cv1kV2Stats.compactBytes+=(emit.End()-words)*4;
 	++cv1kV2Stats.extendedBuilt;
-	if(terminal)++cv1kV2Stats.terminalBuilt;
+	if(terminal){
+		++cv1kV2Stats.terminalBuilt;
+		if(cv1kC44Enabled && Sh3V2::RelativeBranch(code[body])){
+			++cv1kV2Stats.c44Relative;
+			if(Sh3V2::GlobalCall(code[body],true))++cv1kV2Stats.c44Calls;
+		}
+	}
 	++cv1kV2Stats.built;++cv1kNativeBuilt;
 	return true;
 }

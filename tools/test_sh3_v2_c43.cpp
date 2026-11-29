@@ -165,7 +165,9 @@ static void Adaptive(){
 	Cv1kV2Reset();Sh3MapInit();
 	puts("C43 adaptive pause, live interpreter, remap, restore and resume PASS");
 }
+#ifndef SH3_V2_C44_TEST
 int main(){
+	setenv("FBNEO_CV1K_V2_C44","0",1);
 	setvbuf(stdout,NULL,_IOLBF,0);
 	setenv("FBNEO_CV1K_V2_C43","1",1);
 	setenv("FBNEO_CV1K_V2_FINE_WATCH","1",1);
@@ -188,3 +190,5 @@ int main(){
 	puts("C43 664 differential slices and watch/auto tests PASS");
 	return 0;
 }
+
+#endif

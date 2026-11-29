@@ -99,8 +99,17 @@ inline bool Conditional(uint16_t op){
 inline bool Dynamic(uint16_t op){
 	return (op&0xf0ff)==0x402b || (op&0xf0ff)==0x400b || op==0x000b;
 }
+inline bool RelativeBranch(uint16_t op){
+	const unsigned key=op&0xf0ff;return key==0x0023||key==0x0003;
+}
+inline bool GlobalDynamic(uint16_t op,bool relative){
+	return Dynamic(op)||(relative&&RelativeBranch(op));
+}
 inline bool Terminal(uint16_t op){
 	return Conditional(op)||(op>>12)==10||(op>>12)==11||Dynamic(op);
+}
+inline bool GlobalTerminal(uint16_t op,bool relative){
+	return Terminal(op)||(relative&&RelativeBranch(op));
 }
 inline bool Delayed(uint16_t op){return !Conditional(op)||bool(op&0x0400);}
 inline bool SafeSlot(uint16_t op){
@@ -111,6 +120,9 @@ inline uint32_t StaticTarget(uint16_t op,uint32_t pc){
 	return pc+4+disp*2;
 }
 inline bool Call(uint16_t op){return (op>>12)==11||(op&0xf0ff)==0x400b;}
+inline bool GlobalCall(uint16_t op,bool relative){
+	return Call(op)||(relative&&(op&0xf0ff)==0x0003);
+}
 inline unsigned ExtraCycles(uint16_t op){
 	return !Delayed(op)?2:(op&0xf0ff)==0x402b?0:1;
 }
@@ -163,7 +175,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged,c42,fineWatch;
+	bool fastDT[64],trusted,paged,c42,fineWatch,c44;
 	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -312,9 +324,14 @@ class CompactEmitter {
 			*p_++=0x720000bfu; // tst w5,#1
 			notTaken=p_++;
 		}
-		if(Dynamic(op)){
+		const bool relative=global_ && global_->c44 && RelativeBranch(op);
+		if(GlobalDynamic(op,relative)){
 			if(op==0x000b){if(resident_)*p_++=Mov(16,2);else LdrW(16,MemBase(),60);}
-			else *p_++=Mov(16,R((op>>8)&15));
+			else if(relative){
+				const unsigned src=R((op>>8)&15);
+				Imm32(6,pc_+body*2+4);
+				*p_++=0x0b060010u|(src<<5); // add w16,wRn,w6
+			}else *p_++=Mov(16,R((op>>8)&15));
 			*p_++=0x7200021fu;Guard(1,body); // odd target: original handler
 		}else Imm32(16,StaticTarget(op,pc_+body*2));
 		// Capture the target BEFORE the delay slot changes its source.
@@ -325,9 +342,9 @@ class CompactEmitter {
 			*p_++=0xb90106d0u; // str w16,[x22,#260]
 			if(!Emit(ops[body+1],body))failed_=true;
 			LdrW(16,MemBase(),260);
-			if(!SlotWritesEA(ops[body+1]))*p_++=0xb9000010u|(EABase()<<5);
+			if(!relative && !SlotWritesEA(ops[body+1]))*p_++=0xb9000010u|(EABase()<<5);
 		}else{
-			*p_++=0xb9000010u|(EABase()<<5);
+			if(!relative)*p_++=0xb9000010u|(EABase()<<5);
 			if(Delayed(op) && !Emit(ops[body+1],body+1))failed_=true;
 		}
 		return notTaken;
@@ -667,11 +684,11 @@ public:
 	// Resident C-3 regions share the same audited arithmetic/memory
 	// emitter, but no helper calls or per-block hot GPR/SR round trip.
 	static constexpr unsigned ResidentHotMask=0x801f,ResidentMaxWords=128*CompactMaxOps+512;
-	static bool ResidentEligible(const uint16_t *ops,unsigned count,unsigned body){
+	static bool ResidentEligible(const uint16_t *ops,unsigned count,unsigned body,bool relative=false){
 		unsigned mask=0;
 		for(unsigned i=0;i<count;i++){
 			if(i==body && body<count){
-				if(Dynamic(ops[i]) && ops[i]!=0x000b)mask|=1u<<((ops[i]>>8)&15);
+				if(GlobalDynamic(ops[i],relative) && ops[i]!=0x000b)mask|=1u<<((ops[i]>>8)&15);
 			}else mask|=Footprint(ops[i]);
 		}
 		return __builtin_popcount(mask&~ResidentHotMask)<=7;
@@ -679,15 +696,16 @@ public:
 	bool BuildResident(const uint16_t *ops,unsigned count,uint32_t pc,unsigned body,
 			const uint32_t *pcs,unsigned nPC,ResidentFixup *edges,unsigned &nEdge,
 			bool hasPrediction=false,uint32_t prediction=0,GlobalBuild *global=NULL){
-		if(!count||count>CompactMaxOps||!ResidentEligible(ops,count,body))return false;
+		const bool relative=global&&global->c44;
+		if(!count||count>CompactMaxOps||!ResidentEligible(ops,count,body,relative))return false;
 		resident_=extended_=true;pc_=pc;global_=global;
 		const bool terminal=body<count;
-		if(terminal && (!Terminal(ops[body]) ||
+		if(terminal && (!GlobalTerminal(ops[body],relative) ||
 			count!=body+1+unsigned(Delayed(ops[body])) ||
 			(Delayed(ops[body])&&!(global?GlobalSafeSlot(ops[body+1],global->c42):SafeSlot(ops[body+1])))))return false;
 		for(unsigned i=0;i<count;i++){
 			if(terminal && i==body){
-				if(Dynamic(ops[i]) && ops[i]!=0x000b)used_|=1u<<((ops[i]>>8)&15);
+				if(GlobalDynamic(ops[i],relative) && ops[i]!=0x000b)used_|=1u<<((ops[i]>>8)&15);
 			}else{
 				if(!(global?GlobalCandidate(ops[i],global->c42):ExtendedCandidate(ops[i])))return false;
 				used_|=Footprint(ops[i]);
@@ -817,13 +835,13 @@ public:
 		}else{
 			const uint16_t op=ops[body];
 			const uint32_t next=pc+(body+1)*2;
-			if(Dynamic(op)){
-				// Dynamic target is captured before the register-only slot.
+			if(GlobalDynamic(op,relative)){
+				// Dynamic target is captured before the slot modifies Rn.
 				*p_++=Mov(1,16);
-				if(Call(op))Imm32(2,next+2);
+				if(GlobalCall(op,relative))Imm32(2,next+2);
 				if(op==0x000b)rasReturn();
 				else if(global){
-					if(Call(op)){*p_++=Mov(8,16);rasPush(next+2);*p_++=Mov(16,8);}
+					if(GlobalCall(op,relative)){*p_++=Mov(8,16);rasPush(next+2);*p_++=Mov(16,8);}
 					dynamicEdge();
 				}else{
 					if(hasPrediction && member(prediction)){
