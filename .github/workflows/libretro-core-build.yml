@@ -13,7 +13,6 @@ on:
           - linux-arm64
           - android-armv7
           - android-arm64
-          - nintendo-switch
           - odroid-n2
           - odroid-go-advance
           - playstation-classic
@@ -356,36 +355,6 @@ jobs:
           if-no-files-found: error
           compression-level: 9
 
-  nintendo-switch:
-    if: ${{ inputs.target == 'all' || inputs.target == 'nintendo-switch' }}
-    runs-on: ubuntu-latest
-    container:
-      image: devkitpro/devkita64:latest
-    env:
-      DEVKITPRO: /opt/devkitpro
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Build Nintendo Switch libnx core
-        shell: bash
-        run: |
-          git config --global --add safe.directory "${GITHUB_WORKSPACE}" || true
-          make -C src/burner/libretro platform=libnx -j"$(nproc)"
-          test -f src/burner/libretro/fbneo_libretro_libnx.a
-          mkdir -p dist/nintendo-switch
-          cp src/burner/libretro/fbneo_libretro_libnx.a dist/nintendo-switch/fbneo_libretro_libnx.a
-          /opt/devkitpro/devkitA64/bin/aarch64-none-elf-ar t dist/nintendo-switch/fbneo_libretro_libnx.a > /tmp/fbneo-switch-archive.txt
-          head /tmp/fbneo-switch-archive.txt
-
-      - name: Upload Nintendo Switch core
-        uses: actions/upload-artifact@v7
-        with:
-          name: fbneo-libretro-nintendo-switch-libnx
-          path: dist/nintendo-switch/fbneo_libretro_libnx.a
-          if-no-files-found: error
-          compression-level: 9
-
   windows-x64:
     if: ${{ inputs.target == 'all' || inputs.target == 'windows-x64' }}
     runs-on: windows-latest
@@ -512,7 +481,6 @@ jobs:
       - linux-arm64-devices
       - linux-arm32-devices
       - linux-x64-devices
-      - nintendo-switch
       - windows-x64
       - webos-armv7a
     runs-on: ubuntu-22.04
@@ -542,13 +510,12 @@ jobs:
               --name "$artifact" \
               --dir "$download_dir"
 
-            file="$(find "$download_dir" -type f \( -name '*.so' -o -name '*.dll' -o -name '*.a' \) -print -quit)"
+            file="$(find "$download_dir" -type f \( -name '*.so' -o -name '*.dll' \) -print -quit)"
             [ -n "$file" ] || continue
 
             case "$artifact" in
               fbneo-libretro-android-*) core_name="fbneo_libretro_android.so" ;;
               fbneo-libretro-windows-x64) core_name="fbneo_libretro.dll" ;;
-              fbneo-libretro-nintendo-switch-libnx) core_name="fbneo_libretro_libnx.a" ;;
               *) core_name="fbneo_libretro.so" ;;
             esac
 
