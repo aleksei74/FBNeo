@@ -297,7 +297,9 @@ static void C41Directory(){
 		!Cv1kV2FindRaw(a),"exact pages and native targets cleared on restore");
 	printf("C41 exact directory: %zu same-set entries, dynamic collisions, virtual aliases, negative cache, restore PASS\n",colliding.size());
 }
+#ifndef SH3_V2_C42_TEST
 int main(int argc,char **argv){
+	setenv("FBNEO_CV1K_V2_C42","0",1); // historical C4/C41 controls
 	setvbuf(stdout,NULL,_IOLBF,0);
 	if(argc>1 && !strcmp(argv[1],"c41bench")){
 		for(unsigned k:{0u,2u,3u,7u,8u,9u}){
@@ -375,3 +377,5 @@ int main(int argc,char **argv){
 	puts("C4 global execution: 352 differential slices PASS");
 	return 0;
 }
+
+#endif

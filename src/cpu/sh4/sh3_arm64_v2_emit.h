@@ -129,13 +129,31 @@ inline bool Tier2Candidate(uint16_t op){
 		key==0x001a||key==0x401a||k==0x400c||k==0x400d||
 		k==0x0007||k==0x200e||k==0x200f;
 }
-inline bool GlobalCandidate(uint16_t op){return ExtendedCandidate(op)||Tier2Candidate(op);}
-inline unsigned GlobalExtra(uint16_t op){return (op&0xf00f)==0x0007?1:0;}
-inline bool GlobalSafeSlot(uint16_t op){
+// C42 adds only callback-free instructions. Keep old C4/C41 coverage
+// selectable and leave privileged control flow and memory RMW to SH3.
+inline bool Tier3Candidate(uint16_t op){
+	const unsigned k=op&0xf00f,key=op&0xf0ff;
+	return k==0x300e||k==0x300a||k==0x300f||k==0x300b||
+		k==0x600a||k==0x200c||k==0x2007||k==0x3004||
+		k==0x3005||k==0x300d||key==0x4004||key==0x4005||
+		key==0x4024||key==0x4025||key==0x000a||key==0x400a||
+		key==0x0012||key==0x401e||key==0x0002||
+		op==0x0019||op==0x0028||(op>>8)==0xcb;
+}
+inline bool GlobalCandidate(uint16_t op,bool c42=false){
+	return ExtendedCandidate(op)||Tier2Candidate(op)||(c42&&Tier3Candidate(op));
+}
+inline unsigned GlobalExtra(uint16_t op,bool c42=false){
+	const unsigned k=op&0xf00f;
+	return k==0x0007||(c42&&(k==0x3005||k==0x300d))?1:
+		c42&&(op>>8)==0xcb?2:0;
+}
+inline bool GlobalSafeSlot(uint16_t op,bool c42=false){
 	// The memory slot is preflighted before committing any branch effect.
 	// PR access slots remain on the authoritative interpreter (call order).
 	return SafeSlot(op)||MemoryOp(op)||
-		(Tier2Memory(op)&&(op&0xf0ff)!=0x4022&&(op&0xf0ff)!=0x4026);
+		(Tier2Memory(op)&&(op&0xf0ff)!=0x4022&&(op&0xf0ff)!=0x4026)||
+		(c42&&Tier3Candidate(op)&&!GlobalExtra(op,true));
 }
 inline bool SlotWritesEA(uint16_t op){
 	return Tier2Memory(op)||!((op>>12)==2&&(op&15)>=4)&&
@@ -145,7 +163,8 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted,paged;
+	bool fastDT[64],trusted,paged,c42;
+	unsigned sequentialReason;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 
@@ -210,6 +229,12 @@ class CompactEmitter {
 	}
 	static unsigned Footprint(uint16_t op){
 		const unsigned top=op>>12,n=(op>>8)&15,m=(op>>4)&15;
+		if(Tier3Candidate(op)){
+			if(op==0x0019||op==0x0028)return 0;
+			if((op>>8)==0xcb)return 1;
+			if(top==2||top==3||top==6)return (1u<<n)|(1u<<m);
+			return 1u<<n;
+		}
 		if(Tier2Candidate(op)){
 			const unsigned hi=op>>8;
 			if(hi==0x80||hi==0x81||hi==0x84||hi==0x85)return 1u|(1u<<m);
@@ -435,6 +460,71 @@ class CompactEmitter {
 		}
 		return false;
 	}
+	bool EmitTier3(uint16_t op){
+		const unsigned n=(op>>8)&15,m=(op>>4)&15,k=op&0xf00f,key=op&0xf0ff;
+		if(k==0x300e||k==0x300a||k==0x600a){
+			const unsigned a=k==0x600a?31:R(n),b=R(m),d=W(n);
+			SR();*p_++=0x120000a6u; // and w6,w5,#1
+			*p_++=k==0x300e?0x710004dfu:0x6b0603ffu;
+			*p_++=(k==0x300e?0x3a000000u:0x7a000000u)|(b<<16)|(a<<5)|d;
+			SetT(k==0x300e?2:3);return true;
+		}
+		if(k==0x300f||k==0x300b){
+			const unsigned a=R(n),b=R(m),d=W(n);
+			SR();*p_++=(k==0x300f?0x2b000000u:0x6b000000u)|(b<<16)|(a<<5)|d;
+			SetT(6);return true;
+		}
+		if(k==0x200c){
+			SR();*p_++=0x4a000006u|(R(m)<<16)|(R(n)<<5);
+			*p_++=0x3200c3e7u; // has-zero-byte test, matches CMP/STR
+			*p_++=0x4b0700c7u;*p_++=0x0a2600e7u;*p_++=0x7201c0ffu;
+			SetT(1);return true;
+		}
+		if(key==0x4004||key==0x4005||key==0x4024||key==0x4025){
+			const unsigned d=W(n);const bool left=!(op&1),through=bool(op&0x20);
+			SR();*p_++=(left?0x531f7c06u:0x53000006u)|(d<<5);
+			if(through){
+				*p_++=0x530000a7u;
+				*p_++=(left?0x531f7800u:0x53017c00u)|(d<<5)|d;
+				*p_++=(left?0x2a070000u:0x2a077c00u)|(d<<5)|d;
+			}else *p_++=(left?0x13807c00u:0x13800400u)|(d<<16)|(d<<5)|d;
+			*p_++=0x330000c5u;return true;
+		}
+		if(k==0x2007){ // DIV0S
+			SR();*p_++=0x531f7c06u|(R(n)<<5);*p_++=0x531f7c07u|(R(m)<<5);
+			*p_++=0x331800c5u;*p_++=0x331700e5u;
+			*p_++=0x4a0700c6u;*p_++=0x330000c5u;return true;
+		}
+		if(op==0x0019){SR();*p_++=0x331807e5u;*p_++=0x330003e5u;return true;}
+		if(k==0x3004){ // DIV1: old Q xor M chooses add/sub; new Q = sign xor carry/borrow xor M
+			const unsigned a=R(n),b=R(m),d=W(n);SR();
+			*p_++=0x531f7c06u|(a<<5); // old Rn sign
+			*p_++=0x530000a7u;
+			*p_++=0x531f7800u|(a<<5)|d;*p_++=0x2a070000u|(d<<5)|d;
+			// Rm==Rn reads the already shifted Rn, as in the interpreter.
+			*p_++=0x530924a8u;*p_++=0x530820a7u;*p_++=0x4a0800e7u;
+			*p_++=0x720000ffu;uint32_t *add=p_++;
+			*p_++=0x6b000000u|(b<<16)|(d<<5)|d;*p_++=0x1a9f27e7u;
+			uint32_t *end=p_++;BC(add,p_,1);
+			*p_++=0x2b000000u|(b<<16)|(d<<5)|d;*p_++=0x1a9f37e7u;
+			B(end,p_);*p_++=0x4a0700c6u;*p_++=0x4a0800c6u;
+			*p_++=0x331800c5u;*p_++=0x4a0800c6u;*p_++=0x520000c6u;
+			*p_++=0x330000c5u;return true;
+		}
+		if(k==0x3005||k==0x300d){
+			*p_++=(k==0x300d?0x9b207c06u:0x9ba07c06u)|(R(m)<<16)|(R(n)<<5);
+			*p_++=0xd360fcc7u;*p_++=0xb90102c6u;*p_++=0xb90112c7u;return true;
+		}
+		if(key==0x000a){LdrW(W(n),MemBase(),272);return true;}
+		if(key==0x400a){*p_++=0xb90112c0u|R(n);return true;}
+		if(op==0x0028){*p_++=0xb90102dfu;*p_++=0xb90112dfu;return true;}
+		if(key==0x0012){LdrW(W(n),MemBase(),252);return true;}
+		if(key==0x401e){*p_++=0xb900fec0u|R(n);return true;}
+		if(key==0x0002){*p_++=Mov(W(n),5);return true;}
+		if((op>>8)==0xcb){const unsigned a=R(0);W(0);Imm(6,op&255);
+			*p_++=0x2a060000u|(a<<5)|a;return true;}
+		return false;
+	}
 public:
 	explicit CompactEmitter(uint32_t *p):p_(p),reg_{},used_(0),dirty_(0),
 		sr_(false),writeSR_(false),extended_(false),audit_(false),repeat_(false),resident_(false),pc_(0),global_(NULL),maps_(0),mapReg_{31,31,31},codeReg_(31),sizeReg_(31),
@@ -574,12 +664,12 @@ public:
 		const bool terminal=body<count;
 		if(terminal && (!Terminal(ops[body]) ||
 			count!=body+1+unsigned(Delayed(ops[body])) ||
-			(Delayed(ops[body])&&!(global?GlobalSafeSlot(ops[body+1]):SafeSlot(ops[body+1])))))return false;
+			(Delayed(ops[body])&&!(global?GlobalSafeSlot(ops[body+1],global->c42):SafeSlot(ops[body+1])))))return false;
 		for(unsigned i=0;i<count;i++){
 			if(terminal && i==body){
 				if(Dynamic(ops[i]) && ops[i]!=0x000b)used_|=1u<<((ops[i]>>8)&15);
 			}else{
-				if(!(global?GlobalCandidate(ops[i]):ExtendedCandidate(ops[i])))return false;
+				if(!(global?GlobalCandidate(ops[i],global->c42):ExtendedCandidate(ops[i])))return false;
 				used_|=Footprint(ops[i]);
 			}
 		}
@@ -686,7 +776,7 @@ public:
 			genMiss=p_++;
 		}
 		unsigned prefix[CompactMaxOps+1]={};
-		for(unsigned i=0;i<body;i++)prefix[i+1]=prefix[i]+(global?GlobalExtra(ops[i]):0);
+		for(unsigned i=0;i<body;i++)prefix[i+1]=prefix[i]+(global?GlobalExtra(ops[i],global->c42):0);
 		const unsigned worst=count+prefix[body]+(terminal?ExtraCycles(ops[body]):0);
 		*p_++=0x710003bfu|(worst<<10); // cmp w29,#maxCost
 		uint32_t *budget=p_++;
@@ -703,7 +793,7 @@ public:
 		if(failed_)return false;
 		flush();debit(count,worst,true);
 		if(!terminal){
-			Imm32(1,pc+count*2);edge(pc+count*2,7);
+			Imm32(1,pc+count*2);edge(pc+count*2,global&&global->c42?global->sequentialReason:7);
 		}else{
 			const uint16_t op=ops[body];
 			const uint32_t next=pc+(body+1)*2;
@@ -783,6 +873,7 @@ private:
 	bool Emit(uint16_t op,unsigned done){
 		const unsigned top=op>>12,n=(op>>8)&15,m=(op>>4)&15,f=op&15,imm=op&255;
 		unsigned a,b,d;uint32_t base=0;unsigned cond=0;bool test=false;
+		if(global_ && global_->c42 && Tier3Candidate(op))return EmitTier3(op);
 		if(global_ && Tier2Candidate(op))return EmitTier2(op,done);
 		if(extended_ && (PcRelative(op)||IsDT(op)))return EmitExtended(op,done);
 		if(op==0x0009)return true;

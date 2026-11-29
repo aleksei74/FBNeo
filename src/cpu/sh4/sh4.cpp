@@ -4642,6 +4642,25 @@ void Sh3Cv1kV2Report()
 			(unsigned long long)s.c41Sequential,(unsigned long long)s.c41Return,
 			(unsigned long long)s.c41TrustedChecks,(unsigned long long)s.c41UnknownChecks,(unsigned long long)s.c41WarmVisits);
 	}
+	if(cv1kC42Enabled){
+		bprintf(PRINT_UI,_T("CV1K C42 sequential: unsupported %llu footprint %llu limit %llu terminal %llu kernel %llu; fastnegative %llu shortcompare %llu tier3blocks %llu tier3ops %llu samples %llu\n"),
+			(unsigned long long)s.c42Unsupported,(unsigned long long)s.c42Footprint,
+			(unsigned long long)s.c42Limit,(unsigned long long)s.c42Terminal,
+			(unsigned long long)s.c42Kernel,(unsigned long long)s.c42FastNegative,
+			(unsigned long long)s.c42ShortCompare,(unsigned long long)s.c42Tier3Built,
+			(unsigned long long)s.c42Tier3Ops,(unsigned long long)s.c42Samples);
+		// Display the largest bounded sample counters, with estimation error.
+		bool used[Cv1kC42HotSize]={};
+		for(unsigned i=0;i<6;i++){
+			int best=-1;
+			for(unsigned j=0;j<Cv1kC42HotSize;j++)
+				if(!used[j] && cv1kC42Hot[j].count && (best<0||cv1kC42Hot[j].count>cv1kC42Hot[best].count))best=j;
+			if(best<0)break;
+			used[best]=true;const auto &h=cv1kC42Hot[best];
+			bprintf(PRINT_UI,_T("CV1K C42 hot: pc %08x op %04x reason %u count %u error %u\n"),
+				h.pc,unsigned(h.op),unsigned(h.reason),h.count,h.error);
+		}
+	}
 #endif
 }
 
@@ -4760,7 +4779,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?(cv1kC41Pages?_T("enabled (stage C-4.1, exact page directory)"):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?(cv1kC42Enabled?_T("enabled (stage C-4.2, extended arithmetic and cold exits)"):_T("enabled (stage C-4.1, exact page directory)")):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
@@ -4784,6 +4803,7 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(cv1kC4Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V4 global: direct B/BR, Tier2, RAS, eager; fence %s, min ops %u\n"),
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
 	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
+	if(cv1kC42Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.2: Tier3 integer arithmetic, exact short snapshots, negative exit fast path, sampled sequential PCs\n"));
 	if(cv1kV2RepeatOnly)bprintf(PRINT_UI,_T("CV1000 SH3 V2 self-repeat only: enabled\\n"));
 #endif
 	const char *interpLoops=getenv("FBNEO_CV1K_INTERP_LOOPS");

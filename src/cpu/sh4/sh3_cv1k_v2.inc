@@ -49,6 +49,7 @@ struct Cv1kV2Stats {
 	UINT64 globalGroups,globalBlocks,globalOps,globalBuilt,globalPatched,globalChecks,globalInvalid;
 	UINT64 globalFence,globalCold,globalBudget,globalGuard,globalEager,globalSkipped,globalFull,globalDT,globalCooldown,globalMasked,globalReenabled;
 	UINT64 c41Negative,c41PageFull,c41DirectoryFull,c41Static,c41Dynamic,c41Sequential,c41Return,c41TrustedChecks,c41UnknownChecks,c41WarmVisits,c41EagerDeferred;
+	UINT64 c42Unsupported,c42Footprint,c42Limit,c42Terminal,c42Kernel,c42FastNegative,c42Samples,c42Tier3Built,c42Tier3Ops,c42ShortCompare;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -123,6 +124,11 @@ static Cv1kC41Page **cv1kC41Pages;
 static Cv1kV2Slot *cv1kC41Slots;
 static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
 static unsigned cv1kC41FreeCount,cv1kC41PageCount;
+static bool cv1kC42Enabled;
+struct Cv1kC42HotExit {UINT32 pc;UINT16 op;UINT8 reason;UINT32 count,error;};
+static constexpr unsigned Cv1kC42HotSize=32;
+static Cv1kC42HotExit cv1kC42Hot[Cv1kC42HotSize];
+static uint64_t cv1kC42PolicyEpoch;
 static inline unsigned Cv1kC41Index(UINT32 pc){return (pc&SH3_PAGEM)>>1;}
 static inline Cv1kC41Page *Cv1kC41Get(UINT32 pc){return cv1kC41Pages[pc>>SH3_SHIFT];}
 static Cv1kC41Page *Cv1kC41Alloc(UINT32 pc){
@@ -140,6 +146,7 @@ static void Cv1kC41Clear(){
 		delete p;p=NULL;
 	}
 	cv1kC41PageCount=0;cv1kC41FreeCount=Cv1kV2Entries;
+	memset(cv1kC42Hot,0,sizeof(cv1kC42Hot));cv1kC42PolicyEpoch=cv1kV2SliceEpoch/28800;
 	for(unsigned i=0;i<Cv1kV2Entries;i++)cv1kC41Free[i]=Cv1kV2Entries-i;
 }
 static bool Cv1kC41Enable(){
@@ -237,7 +244,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
-	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=false;
+	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
 	cv1kV2Code.Reset();cv1kV2Stats={};cv1kV2Full=false;
@@ -289,6 +296,8 @@ static bool Cv1kV2Enable(){
 	}
 	if((cv1kC4Enabled || cv1kV2RepeatOnly) &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C41"),true))Cv1kC41Enable();
+	cv1kC42Enabled=cv1kC41Pages && cv1kC4Enabled &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C42"),true);
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -473,7 +482,7 @@ static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,U
 	if((op>>12)==10 && (op&0xfff)==0xffe)return false; // BRA self burn
 	if(!Sh3V2::Delayed(op))return true;
 	if(body+1>=available || !(pc+body*2+2) ||
-		!(cv1kC4Enabled?Sh3V2::GlobalSafeSlot(code[body+1]):Sh3V2::SafeSlot(code[body+1])))return false;
+		!(cv1kC4Enabled?Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled):Sh3V2::SafeSlot(code[body+1])))return false;
 	const UINT16 slot=code[body+1];
 	const UINT32 next=pc+body*2+2;
 	const bool dynamic=Sh3V2::Dynamic(op);
@@ -533,6 +542,21 @@ static void Cv1kC4Disable(Cv1kC4Block &d){
 			if(src.edge[j].linked==id)Cv1kC4Patch(src.edge[j],NULL);
 	}
 }
+// Exact short snapshots; memcpy permits unaligned source and never
+// reads beyond the mapped page or the compiled instruction count.
+static inline bool Cv1kC42Equal(const UINT16 *a,const UINT16 *b,unsigned n){
+	while(n>=4){
+		uint64_t x,y;memcpy(&x,a,8);memcpy(&y,b,8);
+		if(x!=y)return false;
+		a+=4;b+=4;n-=4;
+	}
+	if(n>=2){
+		uint32_t x,y;memcpy(&x,a,4);memcpy(&y,b,4);
+		if(x!=y)return false;
+		a+=2;b+=2;n-=2;
+	}
+	return !n||*a==*b;
+}
 static bool Cv1kC4Validate(Cv1kC4Block &d){
 	if(!d.active)return false;
 	const uint64_t gen=*d.stamp.liveGeneration;
@@ -544,7 +568,9 @@ static bool Cv1kC4Validate(Cv1kC4Block &d){
 	unsigned available;
 	const UINT16 *source=Cv1kV2Source(d.pc,available);
 	if(d.mapVersion!=cv1kV2MapVersion || !source || source!=d.source ||
-		d.count>available || memcmp(source,d.ops,d.count*sizeof(UINT16))){
+		d.count>available || (cv1kC42Enabled && d.count<=16?
+			(++cv1kV2Stats.c42ShortCompare,!Cv1kC42Equal(source,d.ops,d.count)):
+			memcmp(source,d.ops,d.count*sizeof(UINT16))!=0)){
 		const UINT32 pc=d.pc;
 		++cv1kV2Stats.globalInvalid;
 		auto *slot=Cv1kV2FindRaw(pc);
@@ -561,7 +587,7 @@ static bool Cv1kC4Validate(Cv1kC4Block &d){
 static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2Learn &learn){
 	unsigned body=0;
 	while(body<available && (code[body]&0xf0ff)!=0x4011 &&
-		Sh3V2::GlobalCandidate(code[body]) &&
+		Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled) &&
 		Sh3V2::CompactEmitter::ResidentEligible(code,body+1,body+1))++body;
 	bool terminal=body<available && Cv1kV2Terminal(code,body,available,pc);
 	unsigned count=body+(terminal?1+unsigned(Sh3V2::Delayed(code[body])):0);
@@ -588,6 +614,14 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	memcpy(d.ops,code,count*sizeof(UINT16));
 	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
 	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;global.paged=cv1kC41Pages!=NULL;
+	global.c42=cv1kC42Enabled;
+	if(cv1kC42Enabled && !terminal){
+		// Classify the actual reason the emitter could not extend.
+		global.sequentialReason=body==available?12:
+			(code[body]&0xf0ff)==0x4011?14:
+			Sh3V2::Terminal(code[body])?13:
+			Sh3V2::GlobalCandidate(code[body],true)?11:10;
+	}
 	unsigned nDT=0;
 	// Only an included, guarded next instruction on the very same DATA
 	// and FETCH backing may remove DT's live lookahead.
@@ -636,6 +670,11 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src.edge[j],&d);
 	}
 	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;
+	if(cv1kC42Enabled){
+		unsigned added=0;
+		for(unsigned i=0;i<count;i++)if(Sh3V2::Tier3Candidate(code[i]))++added;
+		if(added){++cv1kV2Stats.c42Tier3Built;cv1kV2Stats.c42Tier3Ops+=added;}
+	}
 	++cv1kV2Stats.compactBuilt;cv1kV2Stats.compactBytes+=(emit.End()-words)*4;
 	++cv1kV2Stats.extendedBuilt;
 	if(terminal)++cv1kV2Stats.terminalBuilt;
@@ -1099,7 +1138,9 @@ static __attribute__((noinline,cold)) bool Cv1kC4Warm(Cv1kC4Block &root){
 		auto &d=*queue[i];
 		for(unsigned j=0;j<d.edges && size<16;j++){
 			const UINT32 pc=d.edge[j].pc;
-			auto *t=Cv1kC4Find(pc);
+			auto *t=cv1kC42Enabled && d.edge[j].linked?
+				&cv1kC4Blocks[d.edge[j].linked-1]:Cv1kC4Find(pc);
+			if(t && (!t->active || t->pc!=pc))t=NULL;
 			if(!t && !cv1kC41Pages && Cv1kC4Eager(pc))t=Cv1kC4Find(pc);
 			if(!t)continue;
 			if(cv1kC41Pages){
@@ -1114,6 +1155,29 @@ static __attribute__((noinline,cold)) bool Cv1kC4Warm(Cv1kC4Block &root){
 		}
 	}
 	return true;
+}
+// One bounded sample per 256 sequential exits. Space-Saving counters
+// provide approximate heavy hitters (count/error) without allocating
+// a per-PC histogram or touching the device read handlers.
+static __attribute__((noinline,cold)) void Cv1kC42SampleExit(UINT32 pc,unsigned reason){
+	if((pc&1)||pc>=0xe0000000u)return;
+	const auto *page=MemMapF[(pc&AM)>>SH3_SHIFT];
+	if((uintptr_t)page<SH3_MAXHANDLER)return;
+	const UINT16 op=*reinterpret_cast<const UINT16*>(page+(pc&SH3_PAGEM));
+	++cv1kV2Stats.c42Samples;
+	auto *least=&cv1kC42Hot[0];
+	for(auto &h:cv1kC42Hot){
+		if(h.count && h.pc==pc && h.op==op && h.reason==reason){++h.count;return;}
+		if(h.count<least->count)least=&h;
+	}
+	const UINT32 n=least->count;
+	*least={pc,op,UINT8(reason),n+1,n};
+}
+static inline bool Cv1kC42KnownNegative(UINT32 pc){
+	if(pc&1)return false;
+	const auto *p=Cv1kC41Get(pc);if(!p)return false;
+	const unsigned i=Cv1kC41Index(pc);
+	return p->policyEpoch==cv1kC42PolicyEpoch && !p->slot[i] && p->policy[i]==255;
 }
 static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root){
 	if(!Cv1kV2Allowed())return 0;
@@ -1159,13 +1223,15 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		c.memory={MemMapR,MemMapRL,MemMapW,NULL,0,1,pc,idle,cv1kIdleAddress,m_pr,
 			cv1kV2WriteWatch,cv1kV2Generations};
 		c.remaining=m_sh4_icount;c.ppc=m_ppc;c.token=cv1kC4Token;
-		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;
+		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;c.mach=m_mach;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		++groups;++cv1kV2Stats.globalGroups;cv1kV2Stats.globalBlocks+=c.blocks;cv1kV2Stats.globalOps+=c.ops;
 		if(c.ops){
 			const unsigned spent=unsigned(m_sh4_icount)-c.remaining;
-			m_pc=c.memory.pc;m_ppc=c.ppc;m_pr=c.memory.pr;m_macl=c.macl;EAT(spent);
+			m_pc=c.memory.pc;m_ppc=c.ppc;m_pr=c.memory.pr;m_macl=c.macl;
+			if(cv1kC42Enabled){m_mach=c.mach;m_gbr=c.gbr;}
+			EAT(spent);
 			cv1kV2Stats.hits+=c.blocks;cv1kV2Stats.compactCalls+=c.blocks;
 			cv1kV2Stats.compactOps+=c.ops;cv1kNativeSpans+=c.blocks;
 			cv1kV2Stats.ops+=c.ops;cv1kV2Stats.cycles+=spent;cv1kNativeOps+=c.ops;
@@ -1175,7 +1241,17 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		case 1:++cv1kV2Stats.globalFence;break;
 		case 5:++cv1kV2Stats.c41Static;++cv1kV2Stats.globalCold;break;
 		case 6:++cv1kV2Stats.c41Dynamic;++cv1kV2Stats.globalCold;break;
-		case 7:++cv1kV2Stats.c41Sequential;++cv1kV2Stats.globalCold;break;
+		case 10:++cv1kV2Stats.c42Unsupported;goto sequential;
+		case 11:++cv1kV2Stats.c42Footprint;goto sequential;
+		case 12:++cv1kV2Stats.c42Limit;goto sequential;
+		case 13:++cv1kV2Stats.c42Terminal;goto sequential;
+		case 14:++cv1kV2Stats.c42Kernel;goto sequential;
+		case 7:
+		sequential:
+			++cv1kV2Stats.c41Sequential;++cv1kV2Stats.globalCold;
+			if(cv1kC42Enabled && !((cv1kV2Stats.c41Sequential^(cv1kV2Stats.c41Sequential>>8))&255u))
+				Cv1kC42SampleExit(c.memory.pc,c.reason);
+			break;
 		case 8:++cv1kV2Stats.c41Return;++cv1kV2Stats.globalCold;break;
 		case 2:++cv1kV2Stats.globalCold;break;
 		case 3:++cv1kV2Stats.globalBudget;return finish();
@@ -1184,6 +1260,9 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		}
 		pc=c.memory.pc;
 		if(!Cv1kV2Allowed() || m_sh4_icount<2)break;
+		if(cv1kC42Enabled && c.reason!=1 && Cv1kC42KnownNegative(pc)){
+			++cv1kV2Stats.c42FastNegative;++cv1kV2Stats.c41Negative;break;
+		}
 		// Even a zero-op invalid edge still has the previous exact PC.
 		if(!c.ops && m_pc!=pc)break;
 	}
@@ -1250,6 +1329,7 @@ template<bool Repeat> static inline __attribute__((always_inline)) unsigned Cv1k
 }
 static inline __attribute__((always_inline)) void Cv1kV2SliceSample(){
 	++cv1kV2SliceEpoch; // fence external RAM access between CPU slices
+	if(cv1kC42Enabled)cv1kC42PolicyEpoch=cv1kV2SliceEpoch/28800;
 	if(cv1kC4Enabled){cv1kC4EagerBudget=4;Cv1kC4WakeRoots();}
 	// One time-stratified backward-miss sample per slice, plus a
 	// low-rate entry sample. No RMW on ordinary backward misses.

@@ -12,12 +12,13 @@ struct ResidentContext {
 	const void *dynamicMap;
 	uint32_t reason,gbr,macl,savedTarget;
 	uint64_t unknownToken;
+	uint32_t mach;
 
 };
 static_assert(offsetof(ResidentContext,remaining)==80 &&
 	offsetof(ResidentContext,ras)==96 && offsetof(ResidentContext,dynamicSite)==224 &&
 	offsetof(ResidentContext,token)==232 && offsetof(ResidentContext,dynamicMap)==240 &&
-	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264,
+	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272,
 	"resident context ABI");
 }
 extern "C" void fbneo_sh3_v3_enter(const void *,uint32_t *,uint32_t *,
