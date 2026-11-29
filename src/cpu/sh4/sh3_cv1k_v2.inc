@@ -48,7 +48,9 @@ struct Cv1kV2Stats {
 	UINT64 residentGroups,residentBlocks,residentOps,residentBuilt,residentReject,residentInvalid,residentChecks;
 	UINT64 globalGroups,globalBlocks,globalOps,globalBuilt,globalPatched,globalChecks,globalInvalid;
 	UINT64 globalFence,globalCold,globalBudget,globalGuard,globalEager,globalSkipped,globalFull,globalDT,globalCooldown,globalMasked,globalReenabled;
+	UINT64 c41Negative,c41PageFull,c41DirectoryFull,c41Static,c41Dynamic,c41Sequential,c41Return,c41TrustedChecks,c41UnknownChecks,c41WarmVisits,c41EagerDeferred;
 };
+static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
 static Cv1kV2Entry *cv1kV2Table;
 static Cv1kV2Learn cv1kV2Learn[Cv1kV2LearnEntries];
@@ -81,7 +83,7 @@ static bool cv1kC3Enabled;
 // C4 pinned descriptors, one native body per promoted guest entry.
 // The generated entry gate checks both an exact validation token and
 // the live backing-page generation, even for an old incoming edge.
-struct Cv1kC4Edge {UINT32 pc,at,linked;};
+struct Cv1kC4Edge {UINT32 pc,at,linked,next;};
 struct Cv1kC4Block {
 	Sh3V2::GlobalStamp stamp;
 	uint64_t mapVersion;
@@ -105,6 +107,58 @@ static bool cv1kC4Enabled,cv1kC4FrameOption,cv1kC4InFrame,cv1kC4LastInFrame,cv1k
 static uint64_t cv1kC4Token,cv1kC4UnknownToken,cv1kC4LastFence,cv1kC4LastOpaque,cv1kC4LastMap,cv1kC4FrameEpoch;
 static UINT16 cv1kC4CooldownQueue[Cv1kC4MaxBlocks];
 static unsigned cv1kC4CooldownRead,cv1kC4CooldownWrite;
+// Exact virtual-PC directory. Only touched 64 KiB guest pages allocate
+// leaves. Native targets are the first member, shared with generated BR.
+// Slot IDs and incoming links are pinned independently of lookup placement.
+static constexpr unsigned Cv1kC41PageLimit=64,Cv1kC41Halfwords=SH3_PAGE_SIZE/2;
+struct Cv1kC41Page {
+	const void *entry[Cv1kC41Halfwords];
+	UINT16 slot[Cv1kC41Halfwords];
+	UINT32 incoming[Cv1kC41Halfwords];
+	UINT8 policy[Cv1kC41Halfwords];
+	uint64_t policyEpoch;
+};
+static_assert(SH3_SHIFT==16 && offsetof(Cv1kC41Page,entry)==0,"C41 native directory ABI");
+static Cv1kC41Page **cv1kC41Pages;
+static Cv1kV2Slot *cv1kC41Slots;
+static UINT16 cv1kC41Free[Cv1kV2Entries],cv1kC41UsedPages[Cv1kC41PageLimit];
+static unsigned cv1kC41FreeCount,cv1kC41PageCount;
+static inline unsigned Cv1kC41Index(UINT32 pc){return (pc&SH3_PAGEM)>>1;}
+static inline Cv1kC41Page *Cv1kC41Get(UINT32 pc){return cv1kC41Pages[pc>>SH3_SHIFT];}
+static Cv1kC41Page *Cv1kC41Alloc(UINT32 pc){
+	if(auto *p=Cv1kC41Get(pc))return p;
+	if(cv1kC41PageCount>=Cv1kC41PageLimit){++cv1kV2Stats.c41PageFull;return NULL;}
+	auto *p=new(std::nothrow) Cv1kC41Page();
+	if(!p){++cv1kV2Stats.c41PageFull;return NULL;}
+	cv1kC41UsedPages[cv1kC41PageCount++]=pc>>SH3_SHIFT;
+	return cv1kC41Pages[pc>>SH3_SHIFT]=p;
+}
+static void Cv1kC41Clear(){
+	if(!cv1kC41Pages)return;
+	for(unsigned i=0;i<cv1kC41PageCount;i++){
+		auto &p=cv1kC41Pages[cv1kC41UsedPages[i]];
+		delete p;p=NULL;
+	}
+	cv1kC41PageCount=0;cv1kC41FreeCount=Cv1kV2Entries;
+	for(unsigned i=0;i<Cv1kV2Entries;i++)cv1kC41Free[i]=Cv1kV2Entries-i;
+}
+static bool Cv1kC41Enable(){
+	cv1kC41Pages=new(std::nothrow) Cv1kC41Page*[SH3_PAGE_COUNT]();
+	cv1kC41Slots=new(std::nothrow) Cv1kV2Slot[Cv1kV2Entries]();
+	if(!cv1kC41Pages || !cv1kC41Slots){
+		delete[] cv1kC41Pages;cv1kC41Pages=NULL;
+		delete[] cv1kC41Slots;cv1kC41Slots=NULL;return false;
+	}
+	Cv1kC41Clear();return true;
+}
+// Negative information never grants execution. Periodic relearning
+// allows changed code to become hot, even for untracked external writes.
+static UINT8 *Cv1kC41Policy(UINT32 pc){
+	auto *p=Cv1kC41Alloc(pc);if(!p)return NULL;
+	const uint64_t epoch=cv1kV2SliceEpoch/28800;
+	if(p->policyEpoch!=epoch){memset(p->policy,0,sizeof(p->policy));p->policyEpoch=epoch;}
+	return &p->policy[Cv1kC41Index(pc)];
+}
 static inline uint64_t Cv1kC4BlockToken(const Cv1kC4Block &d){return d.trusted?cv1kC4Token:cv1kC4UnknownToken;}
 static inline unsigned Cv1kC4MapIndex(UINT32 pc){return (pc>>1)&(Cv1kC4MapSize-1);}
 static void Cv1kC4ResetCode(){
@@ -122,7 +176,7 @@ static inline void Cv1kC4RefreshToken(){
 	const uint64_t fence=cv1kC4InFrame?cv1kC4FrameEpoch:cv1kV2SliceEpoch;
 	// Unknown blocks get a fresh token on each outer invocation.
 	// They cannot force all registered RAM/ROM blocks to revalidate.
-	++cv1kC4UnknownToken;
+	if(!cv1kC41Pages || cv1kC4Unknown)++cv1kC4UnknownToken;
 	if(fence!=cv1kC4LastFence || cv1kC4InFrame!=cv1kC4LastInFrame ||
 		cv1kV2OpaqueEpoch!=cv1kC4LastOpaque || cv1kV2MapVersion!=cv1kC4LastMap){
 		++cv1kC4Token;cv1kC4LastFence=fence;cv1kC4LastInFrame=cv1kC4InFrame;
@@ -155,7 +209,7 @@ static bool Cv1kC3Predict(UINT32 pc,UINT32 &target){
 	if(p.pc!=pc || p.hits<2 || p.mapVersion!=cv1kV2MapVersion)return false;
 	target=p.target;return true;
 }
-static Cv1kV2Stats cv1kV2Stats;
+
 static uint64_t Cv1kC3BuildEpoch(){
 	return (cv1kV2Stats.built<<32)|cv1kC3PredSerial;
 }
@@ -166,7 +220,7 @@ static INT32 cv1kV2SampleAt=-1;
 static void Cv1kV2InvalidateAll(){
 	if(!cv1kV2Fast)return;
 	memset(cv1kV2Fast,0,sizeof(Cv1kV2Set)*Cv1kV2Sets);
-	Cv1kV2ClearPages();Cv1kV2WatchClear();
+	Cv1kC41Clear();Cv1kV2ClearPages();Cv1kV2WatchClear();
 	cv1kV2LinkCount=0;cv1kC3Count=0;Cv1kC4ResetCode();
 	memset(cv1kC3Pred,0,sizeof(cv1kC3Pred));cv1kC3PredSerial=0;
 	memset(cv1kV2Learn,0,sizeof(cv1kV2Learn));
@@ -175,6 +229,8 @@ static void Cv1kV2InvalidateAll(){
 	++cv1kV2Stats.resets;
 }
 static void Cv1kV2Reset(){
+	Cv1kC41Clear();delete[] cv1kC41Pages;cv1kC41Pages=NULL;
+	delete[] cv1kC41Slots;cv1kC41Slots=NULL;
 	delete[] cv1kV2Fast;cv1kV2Fast=NULL;
 	delete[] cv1kV2Table;cv1kV2Table=NULL;
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
@@ -231,6 +287,8 @@ static bool Cv1kV2Enable(){
 			delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkEnabled=false;
 		}
 	}
+	if((cv1kC4Enabled || cv1kV2RepeatOnly) &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V2_C41"),true))Cv1kC41Enable();
 	return true;
 }
 static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
@@ -238,6 +296,12 @@ static inline __attribute__((always_inline)) unsigned Cv1kV2Hash(UINT32 pc){
 	return (h^(h>>11)^(h>>22))&(Cv1kV2Sets-1);
 }
 static inline __attribute__((always_inline)) Cv1kV2Slot *Cv1kV2FindRaw(UINT32 pc){
+	if(cv1kC41Pages){
+		if(pc&1)return NULL;
+		const auto *p=Cv1kC41Get(pc);
+		const unsigned id=p?p->slot[Cv1kC41Index(pc)]:0;
+		return id?&cv1kC41Slots[id-1]:NULL;
+	}
 	Cv1kV2Slot *w=cv1kV2Fast[Cv1kV2Hash(pc)].way;
 	for(unsigned i=0;i<Cv1kV2Ways;i++){
 		if(!w[i].id)return NULL; // sets are packed, even after retirement
@@ -249,6 +313,26 @@ static inline __attribute__((always_inline)) Cv1kV2Slot *Cv1kV2Find(UINT32 pc){
 	const UINT8 *bits=cv1kV2PageTags[(pc&AM)>>SH3_SHIFT];
 	if(!bits || !(bits[(pc&SH3_PAGEM)>>4]&(1u<<((pc>>1)&7))))return NULL;
 	return Cv1kV2FindRaw(pc);
+}
+static Cv1kV2Slot *Cv1kV2ReserveSlot(UINT32 pc,UINT32 &id){
+	if(cv1kC41Pages){
+		if(!cv1kC41FreeCount){++cv1kV2Stats.c41DirectoryFull;return NULL;}
+		if(!Cv1kC41Alloc(pc))return NULL;
+		id=cv1kC41Free[cv1kC41FreeCount-1];return &cv1kC41Slots[id-1];
+	}
+	const unsigned set=Cv1kV2Hash(pc);
+	auto *ways=cv1kV2Fast[set].way;
+	unsigned way=0;
+	while(way<Cv1kV2Ways && ways[way].id)++way;
+	if(way==Cv1kV2Ways){++cv1kV2Stats.setFull;return NULL;}
+	id=set*Cv1kV2Ways+way+1;return &ways[way];
+}
+static void Cv1kV2PublishSlot(Cv1kV2Slot &slot,UINT32 pc,UINT32 id){
+	slot={pc,id};
+	if(cv1kC41Pages){
+		--cv1kC41FreeCount;
+		Cv1kC41Get(pc)->slot[Cv1kC41Index(pc)]=id;
+	}
 }
 static void Cv1kC4MaskRoot(Cv1kC4Block &d){
 	const unsigned id=unsigned(&d-cv1kC4Blocks)+1;
@@ -344,6 +428,12 @@ static void Cv1kV2Retire(Cv1kV2Slot &slot){
 	auto &retired=cv1kV2Table[(slot.id&~Cv1kV2Blocked)-1];
 	Cv1kV2DisableLink(retired);
 	if(retired.global)Cv1kC4Disable(cv1kC4Blocks[retired.global-1]);
+	if(cv1kC41Pages){
+		auto *p=Cv1kC41Get(slot.pc);const unsigned at=Cv1kC41Index(slot.pc);
+		p->slot[at]=0;p->policy[at]=0;
+		cv1kC41Free[cv1kC41FreeCount++]=slot.id&~Cv1kV2Blocked;
+		slot={};return;
+	}
 	Cv1kV2Slot *ways=cv1kV2Fast[Cv1kV2Hash(slot.pc)].way;
 	unsigned last=0;
 	while(last+1<Cv1kV2Ways && ways[last+1].id)++last;
@@ -372,6 +462,7 @@ static const UINT16 *Cv1kV2Source(UINT32 pc,unsigned &available){
 }
 static void Cv1kV2Reject(Cv1kV2Learn &learn){
 	learn.rejected=1;++cv1kV2Stats.rejected;++cv1kNativeRejected;
+	if(cv1kC41Pages)if(auto *p=Cv1kC41Get(learn.pc))p->policy[Cv1kC41Index(learn.pc)]=255;
 }
 static bool Cv1kV2Terminal(const UINT16 *code,unsigned body,unsigned available,UINT32 pc){
 	const UINT16 op=code[body];
@@ -403,8 +494,9 @@ static Cv1kC4Block *Cv1kC4Find(UINT32 pc){
 	return d.active && d.pc==pc?&d:NULL;
 }
 static void Cv1kC4MapTarget(const Cv1kC4Block &d){
-	auto &slot=cv1kC4Map[Cv1kC4MapIndex(d.pc)];
 	const void *entry=(const UINT8*)cv1kV2Code.ExecBase()+d.offset;
+	if(cv1kC41Pages){Cv1kC41Get(d.pc)->entry[Cv1kC41Index(d.pc)]=entry;return;}
+	auto &slot=cv1kC4Map[Cv1kC4MapIndex(d.pc)];
 	if(slot.entry!=entry)slot={d.pc,0,entry};
 }
 static void Cv1kC4Patch(Cv1kC4Edge &edge,const Cv1kC4Block *target){
@@ -414,10 +506,24 @@ static void Cv1kC4Patch(Cv1kC4Edge &edge,const Cv1kC4Block *target){
 		edge.linked=id;++cv1kV2Stats.globalPatched;
 	}
 }
+// Reverse edge chains are stable until the executable cache resets.
+static void Cv1kC41Incoming(Cv1kC4Block &d,const Cv1kC4Block *target){
+	const auto *p=Cv1kC41Get(d.pc);
+	if(!p)return;
+	for(unsigned link=p->incoming[Cv1kC41Index(d.pc)];link;){
+		auto &src=cv1kC4Blocks[(link-1)/3];
+		auto &edge=src.edge[(link-1)%3];link=edge.next;
+		if(src.active && (!target || src.mapVersion==cv1kV2MapVersion))Cv1kC4Patch(edge,target);
+	}
+}
 static void Cv1kC4Disable(Cv1kC4Block &d){
 	if(!d.active)return;
 	d.stamp.token=0;d.active=false;
 	if(!d.trusted)--cv1kC4Unknown;
+	if(cv1kC41Pages){
+		Cv1kC41Get(d.pc)->entry[Cv1kC41Index(d.pc)]=NULL;
+		Cv1kC41Incoming(d,NULL);return;
+	}
 	auto &indirect=cv1kC4Map[Cv1kC4MapIndex(d.pc)];
 	if(indirect.entry==(const UINT8*)cv1kV2Code.ExecBase()+d.offset)indirect={};
 	const unsigned id=unsigned(&d-cv1kC4Blocks)+1;
@@ -432,6 +538,9 @@ static bool Cv1kC4Validate(Cv1kC4Block &d){
 	const uint64_t gen=*d.stamp.liveGeneration;
 	if(d.stamp.token==Cv1kC4BlockToken(d) && d.stamp.generation==gen)return true;
 	++cv1kV2Stats.globalChecks;
+	if(cv1kC41Pages){
+		if(d.trusted)++cv1kV2Stats.c41TrustedChecks;else ++cv1kV2Stats.c41UnknownChecks;
+	}
 	unsigned available;
 	const UINT16 *source=Cv1kV2Source(d.pc,available);
 	if(d.mapVersion!=cv1kV2MapVersion || !source || source!=d.source ||
@@ -467,11 +576,8 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		if(old && count>=2)return false;
 	}
 	if(count<(terminal?1u:2u)){Cv1kV2Reject(learn);return true;}
-	const unsigned set=Cv1kV2Hash(pc);
-	auto *ways=cv1kV2Fast[set].way;
-	unsigned way=0;
-	while(way<Cv1kV2Ways && ways[way].id)++way;
-	if(way==Cv1kV2Ways){++cv1kV2Stats.setFull;Cv1kV2Reject(learn);return true;}
+	UINT32 id;auto *slot=Cv1kV2ReserveSlot(pc,id);
+	if(!slot){Cv1kV2Reject(learn);return true;}
 	if(cv1kC4Count>=Cv1kC4MaxBlocks){++cv1kV2Stats.globalFull;Cv1kV2Reject(learn);return true;}
 	const unsigned watch=Cv1kV2WatchCode(MemMapF[(pc&AM)>>SH3_SHIFT]);
 	if(!watch){Cv1kV2Reject(learn);return true;}
@@ -481,7 +587,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	d.trusted=Cv1kV2TrustedCode(pc,MemMapF[(pc&AM)>>SH3_SHIFT]);
 	memcpy(d.ops,code,count*sizeof(UINT16));
 	UINT32 words[Sh3V2::CompactEmitter::ResidentMaxWords];
-	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;
+	Sh3V2::GlobalBuild global={};global.stamp=&d.stamp;global.trusted=d.trusted;global.paged=cv1kC41Pages!=NULL;
 	unsigned nDT=0;
 	// Only an included, guarded next instruction on the very same DATA
 	// and FETCH backing may remove DT's live lookahead.
@@ -505,17 +611,26 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		d.edge[i]={global.target[i],d.offset+UINT32((global.patch[i]-words)*4),0};
 	d.active=true;if(!d.trusted)++cv1kC4Unknown;
 	const unsigned globalID=++cv1kC4Count;
-	const UINT32 id=set*Cv1kV2Ways+way+1;
 	auto &b=cv1kV2Table[id-1];b={};
 	b.source=code;b.offset=d.offset;b.count=count;b.body=body;b.kind=3;b.watch=watch;
 	b.global=globalID;b.extra=terminal?Sh3V2::ExtraCycles(code[body]):0;
 	b.generation=cv1kV2Generations[watch];b.opaqueEpoch=cv1kV2OpaqueEpoch;b.sliceEpoch=cv1kV2SliceEpoch;
-	memcpy(b.ops,code,count*sizeof(UINT16));ways[way]={pc,id};
+	memcpy(b.ops,code,count*sizeof(UINT16));Cv1kV2PublishSlot(*slot,pc,id);
 	bits[(pc&SH3_PAGEM)>>4]|=1u<<((pc>>1)&7);
 	Cv1kC4MapTarget(d);
-	for(unsigned i=0;i<d.edges;i++)
-		if(auto *t=Cv1kC4Find(d.edge[i].pc))Cv1kC4Patch(d.edge[i],t);
-	for(unsigned i=0;i+1<cv1kC4Count;i++){
+	for(unsigned i=0;i<d.edges;i++){
+		auto &e=d.edge[i];
+		if(cv1kC41Pages && !(e.pc&1) && e.pc<0xe0000000u){
+			unsigned targetAvailable;
+			if(auto *p=Cv1kV2Source(e.pc,targetAvailable)?Cv1kC41Alloc(e.pc):NULL){
+				auto &head=p->incoming[Cv1kC41Index(e.pc)];
+				e.next=head;head=(globalID-1)*3+i+1;
+			}
+		}
+		if(auto *t=Cv1kC4Find(e.pc))Cv1kC4Patch(e,t);
+	}
+	if(cv1kC41Pages)Cv1kC41Incoming(d,&d);
+	else for(unsigned i=0;i+1<cv1kC4Count;i++){
 		auto &src=cv1kC4Blocks[i];
 		if(src.active && src.mapVersion==cv1kV2MapVersion)
 			for(unsigned j=0;j<src.edges;j++)if(src.edge[j].pc==pc)Cv1kC4Patch(src.edge[j],&d);
@@ -540,14 +655,8 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 	// Short straight-line snippets still pay the full invocation cost.
 	// Admit terminal blocks from two ops, other extended spans from four.
 	if(n<(terminal?2u:cv1kV2Blocks?4u:Cv1kV2Min)){Cv1kV2Reject(learn);return;}
-	const unsigned set=Cv1kV2Hash(pc);
-	Cv1kV2Slot *ways=cv1kV2Fast[set].way;
-	unsigned way=0;
-	while(way<Cv1kV2Ways && ways[way].id)++way;
-	if(way==Cv1kV2Ways){
-		// Never evict a published block merely to admit a new candidate.
-		++cv1kV2Stats.setFull;Cv1kV2Reject(learn);return;
-	}
+	UINT32 id;auto *slot=Cv1kV2ReserveSlot(pc,id);
+	if(!slot){Cv1kV2Reject(learn);return;}
 	UINT32 words[Sh3Native::MaxWords];
 	unsigned kind=0,wordCount=0;
 	bool repeat=cv1kV2SelfLoop && terminal && !Sh3V2::Dynamic(code[body]) &&
@@ -583,7 +692,6 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 			cv1kV2Code.Denied()?_T("RW/RX allocation denied"):_T("full"));
 		return;
 	}
-	const UINT32 id=set*Cv1kV2Ways+way+1;
 	Cv1kV2Entry &b=cv1kV2Table[id-1];
 	b.source=code;b.offset=offset;b.count=n;b.shortExits=0;b.kind=kind;
 	b.body=body;b.extra=terminal?Sh3V2::ExtraCycles(code[body]):0;b.longRead=0;
@@ -599,7 +707,7 @@ static __attribute__((noinline,cold)) void Cv1kV2Compile(
 		extended|=Sh3V2::PcRelative(op)||Sh3V2::IsDT(op);
 	}
 	memcpy(b.ops,code,n*sizeof(UINT16));
-	ways[way]={pc,id};
+	Cv1kV2PublishSlot(*slot,pc,id);
 	bits[(pc&SH3_PAGEM)>>4]|=1u<<((pc>>1)&7);
 	if(!cv1kC3Enabled)Cv1kV2PublishLink(b,pc);
 	if(repeat)++cv1kV2Stats.selfBuilt;
@@ -621,6 +729,14 @@ static __attribute__((noinline,cold)) void Cv1kV2Observe(UINT32 pc){
 	const UINT32 key=pc>>1;
 	Cv1kV2Learn &l=cv1kV2Learn[(key^(key>>10)^(key>>20))&(Cv1kV2LearnEntries-1)];
 	const UINT16 first=code[0];
+	if(cv1kC41Pages){
+		auto *policy=Cv1kC41Policy(pc);if(!policy)return;
+		if(*policy==255){++cv1kV2Stats.c41Negative;return;}
+		if(*policy<Cv1kV2Hot)++*policy;
+		if(*policy<Cv1kV2Hot){++cv1kNativeMisses;return;}
+		l={pc,sh3FetchMapEpoch,first,Cv1kV2Hot,0};
+		Cv1kV2Compile(pc,code,available,l);return;
+	}
 	if(l.pc!=pc || l.epoch!=sh3FetchMapEpoch || l.first!=first || !l.heat){
 		l={pc,sh3FetchMapEpoch,first,1,0};++cv1kNativeMisses;
 		return;
@@ -950,12 +1066,22 @@ static __attribute__((noinline)) unsigned Cv1kC3Run(UINT32 pc,Cv1kV2Entry &b){
 // frontier), without waiting for another sparse sampling hit.
 static __attribute__((noinline,cold)) bool Cv1kC4Eager(UINT32 pc){
 	if(!cv1kC4EagerBudget || cv1kV2Full || cv1kC4Count>=Cv1kC4MaxBlocks || Cv1kV2FindRaw(pc))return false;
+	if(cv1kC41Pages){
+		const auto *p=Cv1kC41Get(pc);
+		if(p && p->policyEpoch==cv1kV2SliceEpoch/28800 && p->policy[Cv1kC41Index(pc)]==255){
+			++cv1kV2Stats.c41Negative;return false;
+		}
+	}
 	unsigned available;
 	const UINT16 *code=Cv1kV2Source(pc,available);
 	if(!code)return false;
 	const UINT32 key=pc>>1;
 	auto &l=cv1kV2Learn[(key^(key>>10)^(key>>20))&(Cv1kV2LearnEntries-1)];
-	if(l.pc==pc && l.epoch==sh3FetchMapEpoch && l.first==code[0] && l.rejected)return false;
+	if(cv1kC41Pages){
+		auto *policy=Cv1kC41Policy(pc);if(!policy)return false;
+		if(*policy==255){++cv1kV2Stats.c41Negative;return false;}
+		if(*policy<2){++*policy;if(*policy<2){++cv1kV2Stats.c41EagerDeferred;return false;}}
+	}else if(l.pc==pc && l.epoch==sh3FetchMapEpoch && l.first==code[0] && l.rejected)return false;
 	--cv1kC4EagerBudget;
 	l={pc,sh3FetchMapEpoch,code[0],Cv1kV2Hot,0};
 	Cv1kV2Compile(pc,code,available,l);
@@ -974,8 +1100,14 @@ static __attribute__((noinline,cold)) bool Cv1kC4Warm(Cv1kC4Block &root){
 		for(unsigned j=0;j<d.edges && size<16;j++){
 			const UINT32 pc=d.edge[j].pc;
 			auto *t=Cv1kC4Find(pc);
-			if(!t && Cv1kC4Eager(pc))t=Cv1kC4Find(pc);
-			if(!t || !Cv1kC4Validate(*t))continue;
+			if(!t && !cv1kC41Pages && Cv1kC4Eager(pc))t=Cv1kC4Find(pc);
+			if(!t)continue;
+			if(cv1kC41Pages){
+				++cv1kV2Stats.c41WarmVisits;
+				// Already validated targets need no redundant graph walk.
+				if(t->stamp.token==Cv1kC4BlockToken(*t) && t->stamp.generation==*t->stamp.liveGeneration)continue;
+			}
+			if(!Cv1kC4Validate(*t))continue;
 			bool seen=false;
 			for(unsigned k=0;k<size;k++)if(queue[k]==t){seen=true;break;}
 			if(!seen)queue[size++]=t;
@@ -995,7 +1127,9 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			root->trialGroups+=groups;root->trialOps+=total;
 			if(root->trialGroups>=32){
 				if(root->trialOps<root->trialGroups*cv1kC4MinOps){
-					root->retrySlice=cv1kV2SliceEpoch+480;Cv1kC4MaskRoot(*root);
+					unsigned delay=480;
+					if(cv1kC41Pages)delay=2400;
+					root->retrySlice=cv1kV2SliceEpoch+delay;Cv1kC4MaskRoot(*root);
 					++cv1kV2Stats.globalCooldown;
 				}
 				root->trialGroups=root->trialOps=0;
@@ -1016,7 +1150,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			if(!Cv1kC4Warm(*d))break;
 		}
 		if(unsigned(m_sh4_icount)<d->count)break;
-		Cv1kC4MapTarget(*d);
+		if(!cv1kC41Pages)Cv1kC4MapTarget(*d);
 		const UINT8 *idle=NULL;
 		if(cv1kIdleBatchEnabled && Cv1kIsIdlePage(MemMapRL[0xc00]))idle=cv1kIdlePage;
 		// RAS starts with depth zero in the trampoline. No zeroing
@@ -1025,7 +1159,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		c.memory={MemMapR,MemMapRL,MemMapW,NULL,0,1,pc,idle,cv1kIdleAddress,m_pr,
 			cv1kV2WriteWatch,cv1kV2Generations};
 		c.remaining=m_sh4_icount;c.ppc=m_ppc;c.token=cv1kC4Token;
-		c.dynamicMap=cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;
+		c.dynamicMap=cv1kC41Pages?(const void*)cv1kC41Pages:(const void*)cv1kC4Map;c.reason=0;c.gbr=m_gbr;c.macl=m_macl;c.unknownToken=cv1kC4UnknownToken;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		++groups;++cv1kV2Stats.globalGroups;cv1kV2Stats.globalBlocks+=c.blocks;cv1kV2Stats.globalOps+=c.ops;
@@ -1039,6 +1173,10 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		}
 		switch(c.reason){
 		case 1:++cv1kV2Stats.globalFence;break;
+		case 5:++cv1kV2Stats.c41Static;++cv1kV2Stats.globalCold;break;
+		case 6:++cv1kV2Stats.c41Dynamic;++cv1kV2Stats.globalCold;break;
+		case 7:++cv1kV2Stats.c41Sequential;++cv1kV2Stats.globalCold;break;
+		case 8:++cv1kV2Stats.c41Return;++cv1kV2Stats.globalCold;break;
 		case 2:++cv1kV2Stats.globalCold;break;
 		case 3:++cv1kV2Stats.globalBudget;return finish();
 		case 4:++cv1kV2Stats.globalGuard;return finish();
@@ -1092,10 +1230,22 @@ static inline __attribute__((always_inline)) unsigned Cv1kV2Try(UINT32 pc,bool b
 		}
 		return Cv1kV2Run(*s);
 	}
-	if((backward || cv1kV2Blocks) && cv1kV2SampleAt>=m_sh4_icount && m_sh4_icount>=INT32(Cv1kV2Minimum()) && !cv1kV2Full){
+	if((backward || (cv1kV2Blocks && !(cv1kC41Pages && cv1kV2RepeatOnly))) && cv1kV2SampleAt>=m_sh4_icount && m_sh4_icount>=INT32(Cv1kV2Minimum()) && !cv1kV2Full){
 		cv1kV2SampleAt=-1;
 		Cv1kV2Observe(pc);
 	}
+	return 0;
+}
+static __attribute__((noinline)) unsigned Cv1kC41TrySlow(UINT32 pc,bool backward){
+	return Cv1kV2Try(pc,backward,true);
+}
+template<bool Repeat> static inline __attribute__((always_inline)) unsigned Cv1kC41Try(UINT32 pc,bool backward){
+	const UINT8 *bits=cv1kV2PageTags[(pc&AM)>>SH3_SHIFT];
+	if(bits && (bits[(pc&SH3_PAGEM)>>4]&(1u<<((pc>>1)&7))))
+		return Cv1kC41TrySlow(pc,backward);
+	if((!Repeat || backward) && cv1kV2SampleAt>=m_sh4_icount &&
+		m_sh4_icount>=2 && !cv1kV2Full)
+		return Cv1kC41TrySlow(pc,backward);
 	return 0;
 }
 static inline __attribute__((always_inline)) void Cv1kV2SliceSample(){

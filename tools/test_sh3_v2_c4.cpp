@@ -242,8 +242,95 @@ static double BenchC4(unsigned kind,unsigned mode,Snapshot &state){
 		(unsigned long long)cv1kV2Stats.globalBlocks,(unsigned long long)cv1kV2Stats.globalOps);
 	return ms;
 }
+
+// C41: exact directory, virtual aliases, two targets with the same old
+// indirect-map index, repeated rejection, and reset of pinned addresses.
+static void C41Directory(){
+	InitC4(4);
+	if(!cv1kC41Pages)return; // C4 A/B control
+	const UINT32 base=0x80000000u;
+	std::vector<UINT32> colliding;
+	for(unsigned i=0;i<65530;i++){
+		const UINT32 pc=base+i*2;
+		if(Cv1kV2Hash(pc)!=Cv1kV2Hash(base))continue;
+		code[i]=0x7001;code[i+1]=0x7001;code[i+2]=0x0028;
+		colliding.push_back(pc);
+	}
+	Check(colliding.size()>4,"adversarial old four-way set");
+	for(UINT32 pc:colliding)PromoteAt(pc);
+	Check(cv1kV2Stats.setFull==0 && cv1kC41PageCount<=2,"no set collision or excess page allocation");
+	for(UINT32 pc:colliding){
+		auto *d=Cv1kC4Find(pc);
+		Check(d && d->pc==pc && Cv1kC41Get(pc)->entry[Cv1kC41Index(pc)]==
+			(const UINT8*)cv1kV2Code.ExecBase()+d->offset,"exact directory/native entry");
+	}
+	const UINT32 a=base+0x200,b=a+0x4000,alias=a&AM,jump=base+0x100;
+	for(UINT32 pc:{a,b}){
+		const unsigned i=(pc&AM)/2;
+		code[i]=0x7001;code[i+1]=0x7001;code[i+2]=0x0028;
+		PromoteAt(pc);
+	}
+	Check(Cv1kC4MapIndex(a)==Cv1kC4MapIndex(b),"old dynamic collision");
+	PromoteAt(alias);
+	Check(Cv1kC4Find(a)!=Cv1kC4Find(alias) && Cv1kC41Get(a)!=Cv1kC41Get(alias),"virtual alias isolation");
+	code[(jump&AM)/2]=0x462b;code[(jump&AM)/2+1]=0x0009;
+	PromoteAt(jump);
+	for(unsigned i=0;i<24;i++){
+		const UINT32 target=(i&1)?a:b;
+		m_pc=jump;m_r[6]=target;m_r[0]=100;m_sh4_icount=20;
+		Check(Cv1kV2Try(jump,false,true)==4 && m_pc==target+4 && m_r[0]==102,
+			"exact indirect collision execution");
+	}
+	Check(!cv1kV2Stats.c41Dynamic,"no collision-driven dynamic miss");
+	const UINT32 unsupported=base+0x600;
+	code[(unsupported&AM)/2]=0x0028;
+	m_pc=unsupported;m_sh4_icount=1000;
+	const uint64_t rejected=cv1kV2Stats.rejected;
+	for(unsigned i=0;i<100;i++)Cv1kV2Observe(unsupported);
+	Check(cv1kV2Stats.rejected==rejected+1 && cv1kV2Stats.c41Negative>=90,"exact persistent rejection");
+	cv1kV2SliceEpoch+=28800;
+	code[(unsupported&AM)/2]=0x7001;code[(unsupported&AM)/2+1]=0x7001;
+	code[(unsupported&AM)/2+2]=0x0028;
+	PromoteAt(unsupported);
+	Sh3Scan(ACB_WRITE);
+	Check(!cv1kC4Count && !cv1kC41PageCount && cv1kC41FreeCount==Cv1kV2Entries &&
+		!Cv1kV2FindRaw(a),"exact pages and native targets cleared on restore");
+	printf("C41 exact directory: %zu same-set entries, dynamic collisions, virtual aliases, negative cache, restore PASS\n",colliding.size());
+}
 int main(int argc,char **argv){
 	setvbuf(stdout,NULL,_IOLBF,0);
+	if(argc>1 && !strcmp(argv[1],"c41bench")){
+		for(unsigned k:{0u,2u,3u,7u,8u,9u}){
+			double ms[3][3];Snapshot states[3];
+			for(unsigned i=0;i<3;i++){
+				for(unsigned j=0;j<3;j++){
+					unsigned n=(i+j)%3;
+					setenv("FBNEO_CV1K_V2_C41",n==2?"1":"0",1);
+					ms[n][i]=BenchC4(k,n?4:0,states[n]);
+				}
+				Compare(states[0],states[1],k,i);Compare(states[0],states[2],k,i);
+			}
+			for(auto &a:ms)std::sort(a,a+3);
+			printf("C41 median %u interpreter %.3f C4 %.3f C41 %.3f ms\n",k,ms[0][1],ms[1][1],ms[2][1]);
+		}
+		return 0;
+	}
+	if(argc>1 && !strcmp(argv[1],"c41short")){
+		double ms[5][3];Snapshot states[5];const unsigned modes[]={0,7,7,6,6};
+		for(unsigned i=0;i<3;i++){
+			for(unsigned j=0;j<5;j++){
+				unsigned n=(i+j)%5;
+				setenv("FBNEO_CV1K_V2_C41",(n==2||n==4)?"1":"0",1);
+				states[n]=TrustedShort(modes[n],true,&ms[n][i])[0];
+				printf("C41 short variant %u %.3f ms\n",n,ms[n][i]);
+			}
+			for(unsigned n=1;n<5;n++)Compare(states[0],states[n],220+n,i);
+		}
+		for(auto &a:ms)std::sort(a,a+3);
+		printf("C41 short median interp %.3f C4 %.3f C41 %.3f repeatC4 %.3f repeatC41 %.3f ms\n",
+			ms[0][1],ms[1][1],ms[2][1],ms[3][1],ms[4][1]);
+		return 0;
+	}
 	if(argc>1 && !strcmp(argv[1],"short")){
 		double ms[5][3];Snapshot states[5];const unsigned modes[]={0,3,4,5,7};
 		for(unsigned i=0;i<3;i++){
@@ -274,7 +361,7 @@ int main(int argc,char **argv){
 		}
 		return 0;
 	}
-	Tier2Encodings();GlobalSMC();FrameFence();RepeatOnly();
+	Tier2Encodings();GlobalSMC();FrameFence();RepeatOnly();C41Directory();
 	const auto shortBase=TrustedShort(0,false);
 	for(unsigned mode:{4u,5u,6u,7u}){
 		const auto r=TrustedShort(mode,false);

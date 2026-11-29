@@ -4632,6 +4632,16 @@ void Sh3Cv1kV2Report()
 			(unsigned long long)s.globalSkipped,(unsigned long long)s.globalCooldown,
 			(unsigned long long)s.globalMasked,(unsigned long long)s.globalReenabled);
 	}
+	if(cv1kC41Pages){
+		bprintf(PRINT_UI,_T("CV1K C41 directory: pages %u/%u slots %u/%u negative %llu pagefull %llu dirfull %llu deferred %llu\n"),
+			cv1kC41PageCount,Cv1kC41PageLimit,Cv1kV2Entries-cv1kC41FreeCount,Cv1kV2Entries,
+			(unsigned long long)s.c41Negative,(unsigned long long)s.c41PageFull,
+			(unsigned long long)s.c41DirectoryFull,(unsigned long long)s.c41EagerDeferred);
+		bprintf(PRINT_UI,_T("CV1K C41 cold: static %llu dynamic %llu sequential %llu return %llu; checks trusted %llu unknown %llu warmvisits %llu\n"),
+			(unsigned long long)s.c41Static,(unsigned long long)s.c41Dynamic,
+			(unsigned long long)s.c41Sequential,(unsigned long long)s.c41Return,
+			(unsigned long long)s.c41TrustedChecks,(unsigned long long)s.c41UnknownChecks,(unsigned long long)s.c41WarmVisits);
+	}
 #endif
 }
 
@@ -4750,14 +4760,15 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 Dynarec V2: %s\n"),
 		cv1kV2Enabled?
 #if SH3_NATIVE_V2
-		(cv1kC4Enabled?_T("enabled (stage C-4, global resident blocks)"):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
+		(cv1kC4Enabled?(cv1kC41Pages?_T("enabled (stage C-4.1, exact page directory)"):_T("enabled (stage C-4, global resident blocks)")):(cv1kC3Enabled?_T("enabled (stage C-3, resident regions)"):_T("enabled (stage C-2, guarded static links)")))
 #else
 		_T("enabled")
 #endif
 		:_T("disabled"));
 #if SH3_NATIVE_V2
-	if(cv1kV2Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V2 lookup-only: %s; 64 KiB pinned directory\n"),
-		cv1kV2LookupOnly?_T("enabled (learn/compile/validate, no native execution)"):_T("disabled"));
+	if(cv1kV2Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V2 lookup-only: %s; %s\n"),
+		cv1kV2LookupOnly?_T("enabled (learn/compile/validate, no native execution)"):_T("disabled"),
+		cv1kC41Pages?_T("exact paged directory"):_T("64 KiB pinned directory"));
 	if(cv1kV2Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V2 compact emitter: %s; exact entry bitmap, bounded slice samples\n"),
 		cv1kV2Compact?_T("enabled"):_T("disabled (legacy emitter)"));
 	if(cv1kV2Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V2 basic blocks: %s\n"),
@@ -4772,7 +4783,8 @@ void Sh3SetCv1kNative(INT32 enable)
 	if(cv1kC3Enabled && !cv1kC4Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V3 resident regions: enabled (experimental, direct B, RAS)\n"));
 	if(cv1kC4Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V4 global: direct B/BR, Tier2, RAS, eager; fence %s, min ops %u\n"),
 		cv1kC4FrameOption?_T("scoped CV1000 frame"):_T("CPU slice"),cv1kC4MinOps);
-	if(cv1kV2RepeatOnly)bprintf(PRINT_UI,_T("CV1000 SH3 V2 self-repeat only: enabled\n"));
+	if(cv1kC41Pages)bprintf(PRINT_UI,_T("CV1000 SH3 C4.1: exact virtual PC, reverse links, bounded negative cache; reached-only eager, 2400-slice cooldown\n"));
+	if(cv1kV2RepeatOnly)bprintf(PRINT_UI,_T("CV1000 SH3 V2 self-repeat only: enabled\\n"));
 #endif
 	const char *interpLoops=getenv("FBNEO_CV1K_INTERP_LOOPS");
 	// Real mmpork A/B: substantially slower startup with fusion on.
@@ -4944,7 +4956,7 @@ finished:
 // operations. Slow handlers see exactly the published state they saw in
 // the original interpreter (including memory callbacks and IRQ tests).
 // Delay slots and pending IRQs use the original single-step path.
-template<bool Hybrid, bool FetchPage=false, bool Dense=false, bool ReuseCapable=Dense, bool DirectMem=false, bool Flow=false, bool Regions=false, bool PCRelative=false, bool NativeV2=false> static int Sh3Run_timerhack_batch(int cycles)
+template<bool Hybrid, bool FetchPage=false, bool Dense=false, bool ReuseCapable=Dense, bool DirectMem=false, bool Flow=false, bool Regions=false, bool PCRelative=false, bool NativeV2=false, bool RepeatV2=false, bool PagedV2=false> static int Sh3Run_timerhack_batch(int cycles)
 {
 	static const void *const handlers[]={
 #define SH3_OPCODE(name) &&batch_op_##name,
@@ -5050,7 +5062,13 @@ start:
 	}
 #endif
 reload_fetch:
-	if(NativeV2 && Cv1kV2Try(pc,false,true)){
+	if(NativeV2 &&
+#if SH3_NATIVE_V2
+		(PagedV2?Cv1kC41Try<RepeatV2>(pc,false):Cv1kV2Try(pc,false,true))
+#else
+		Cv1kV2Try(pc,false,true)
+#endif
+	){
 		if(m_sh4_icount<=0)goto done;
 		pc=m_pc;remaining=m_sh4_icount;pure=0;
 	}
@@ -5164,7 +5182,13 @@ flow_branch:
 			if(remaining<=0)goto done;
 			// A committed control-flow boundary is a safe native
 			// entry. A cache miss keeps the same-page fetch reuse.
-			if(NativeV2 && Cv1kV2Try(pc,pc<nextPC,true)){
+			if(NativeV2 && (!RepeatV2 || pc<nextPC) &&
+#if SH3_NATIVE_V2
+				(PagedV2?Cv1kC41Try<RepeatV2>(pc,pc<nextPC):Cv1kV2Try(pc,pc<nextPC,true))
+#else
+				Cv1kV2Try(pc,pc<nextPC,true)
+#endif
+			){
 				if(m_sh4_icount<=0)goto done;
 				pc=m_pc;remaining=m_sh4_icount;
 				goto reload_fetch_no_v2;
@@ -5269,8 +5293,14 @@ static int Sh3Run_timerhack(int cycles)
 		if(cv1kDispatch8Enabled)return Sh3Run_timerhack_batch<false,true,true>(cycles);
 		if(cv1kFlowEnabled){
 #if SH3_NATIVE_V2
-			if(cv1kV2Enabled)
+			if(cv1kV2Enabled){
+				if(cv1kC41Pages){
+					if(cv1kV2RepeatOnly)
+						return Sh3Run_timerhack_batch<false,true,false,true,true,true,false,false,true,true,true>(cycles);
+					return Sh3Run_timerhack_batch<false,true,false,true,true,true,false,false,true,false,true>(cycles);
+				}
 				return Sh3Run_timerhack_batch<false,true,false,true,true,true,false,false,true>(cycles);
+			}
 #endif
 			if(cv1kFastRamBase || cv1kFastRomBase)
 				return Sh3Run_timerhack_batch<false,true,false,true,true,true,true>(cycles);

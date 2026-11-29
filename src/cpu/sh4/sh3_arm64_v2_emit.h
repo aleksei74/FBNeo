@@ -145,7 +145,7 @@ struct GlobalStamp {uint64_t token,generation;const uint64_t *liveGeneration;};
 struct GlobalBuild {
 	const GlobalStamp *stamp;
 	uint32_t *patch[3];uint32_t target[3];unsigned count;
-	bool fastDT[64],trusted;
+	bool fastDT[64],trusted,paged;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
 
@@ -591,17 +591,35 @@ public:
 			if(global){Imm(6,why);*p_++=0xb900fac6u;} // str w6,[x22,#248]
 		};
 		auto cold=[&](uint32_t target,unsigned why=2){Imm32(16,target);reason(why);*p_++=0xd65f03c0u;};
-		auto edge=[&](uint32_t target){
+		auto edge=[&](uint32_t target,unsigned why=5){
 			if(global){
 				if(global->count>=3){failed_=true;return;}
 				global->patch[global->count]=p_;global->target[global->count++]=target;
 				*p_++=0x14000001u; // initially branch to its own cold tail
-				cold(target);
+				cold(target,global->paged?why:2);
 			}else if(member(target)){edges[nEdge++]={p_,target,false};*p_++=0x14000000u;}
 			else cold(target);
 		};
 		// Dynamic PC -> guarded global entry. Collisions/misses are safe.
-		auto dynamicEdge=[&](){
+		auto dynamicEdge=[&](unsigned why=6){
+			if(global->paged){
+				// Exact virtual page and halfword index, no alias or hash
+				// collision. Odd PCs and absent entries exit to C++.
+				uint32_t *odd=p_++;
+				*p_++=0x53107e08u; // lsr w8,w16,#16
+				LdrX(17,MemBase(),240);
+				*p_++=0x8b080e31u; // add x17,x17,x8,lsl #3
+				LdrX(17,17,0);
+				uint32_t *missingPage=p_++;
+				*p_++=0x53013e08u; // ubfx w8,w16,#1,#15
+				*p_++=0x8b080e31u;
+				LdrX(17,17,0);
+				uint32_t *missingEntry=p_++;
+				*p_++=0xd61f0220u;
+				*odd=0x37000010u|((uint32_t(p_-odd)&0x3fffu)<<5); // tbnz w16,#0
+				for(auto *miss:{missingPage,missingEntry})*miss=0xb4000011u|((uint32_t(p_-miss)&0x7ffffu)<<5);
+				reason(why);*p_++=0xd65f03c0u;return;
+			}
 			*p_++=0x53017e08u; // lsr w8,w16,#1
 			*p_++=0x12003108u; // and w8,w8,#8191
 			LdrX(17,MemBase(),240);
@@ -652,7 +670,7 @@ public:
 			*p_++=0xd61f0220u; // br x17
 			*empty=0x34000000u|((uint32_t(p_-empty)&0x7ffffu)<<5);
 			BC(miss,p_,1);
-			if(global)dynamicEdge();else *p_++=0xd65f03c0u;
+			if(global)dynamicEdge(8);else *p_++=0xd65f03c0u;
 		};
 		// All incoming B/BR/RAS edges hit the same validity and cycle gate.
 		*p_++=0xd50324dfu;
@@ -685,7 +703,7 @@ public:
 		if(failed_)return false;
 		flush();debit(count,worst,true);
 		if(!terminal){
-			Imm32(1,pc+count*2);edge(pc+count*2);
+			Imm32(1,pc+count*2);edge(pc+count*2,7);
 		}else{
 			const uint16_t op=ops[body];
 			const uint32_t next=pc+(body+1)*2;
@@ -751,7 +769,7 @@ public:
 				const int32_t bytes=int32_t(p_-rasAdr)*4;
 				*rasAdr=0x10000010u|((uint32_t(bytes)&3)<<29)|(((uint32_t(bytes)>>2)&0x7ffffu)<<5);
 				*p_++=0xd50324dfu; // RAS indirect branch target
-				edge(rasGuest);
+				edge(rasGuest,8);
 			}
 			BC(epochMiss,p_,1);BC(genMiss,p_,1);cold(pc,1);
 			if((p_-stampLoad)&1)*p_++=0xd503201fu;
