@@ -25,6 +25,7 @@ on:
           - s905-arm64
           - steam-deck
           - super-famicom-mini
+          - webos-armv7a
           - windows-x64
 
 permissions:
@@ -434,6 +435,68 @@ jobs:
           if-no-files-found: error
           compression-level: 9
 
+  webos-armv7a:
+    if: ${{ inputs.target == 'all' || inputs.target == 'webos-armv7a' }}
+    runs-on: ubuntu-24.04
+    env:
+      WEBOS_SDK_VERSION: '2026.08-webos'
+      WEBOS_SDK_SHA256: '2230a6351e5cce6fcb9d4fdcb4697335f223995401ef969c81744aaeb14c5344'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install webOS ARMv7a SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential perl file curl
+
+          archive="$RUNNER_TEMP/webos-sdk.tar.gz"
+          sdk="$RUNNER_TEMP/webos-sdk"
+          curl -fL --retry 3 -o "$archive" \
+            "https://github.com/openlgtv/buildroot-nc4/releases/download/${WEBOS_SDK_VERSION}/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz"
+          echo "${WEBOS_SDK_SHA256}  $archive" | sha256sum -c
+          mkdir -p "$sdk"
+          tar -xzf "$archive" -C "$sdk" --strip-components=1
+          (cd "$sdk" && ./relocate-sdk.sh)
+          test -x "$sdk/bin/arm-webos-linux-gnueabi-g++"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          rm "$archive"
+
+      - name: Build webOS ARMv7a libretro core
+        run: |
+          arm-webos-linux-gnueabi-gcc --version
+          args=(
+            platform=webos
+            CROSS_COMPILE=arm-webos-linux-gnueabi-
+            CC=arm-webos-linux-gnueabi-gcc
+            CXX=arm-webos-linux-gnueabi-g++
+            AR=arm-webos-linux-gnueabi-gcc-ar
+            CC_SYSTEM=/usr/bin/gcc
+            CXX_SYSTEM=/usr/bin/g++
+            'PLATFORM_DEFINES=-DWEBOS -marm'
+          )
+          # Use the SDK's ARMv7 NEON softfp ABI, not Linux armhf.
+          export LDFLAGS="-static-libgcc -static-libstdc++"
+          make -C src/burner/libretro "${args[@]}" generate-files
+          make -C src/burner/libretro "${args[@]}" -j"$(nproc)"
+
+          core=src/burner/libretro/fbneo_libretro.so
+          test -s "$core"
+          arm-webos-linux-gnueabi-strip --strip-unneeded "$core"
+          file "$core"
+          arm-webos-linux-gnueabi-readelf -h "$core" | grep -E 'Class:.*ELF32'
+          arm-webos-linux-gnueabi-readelf -h "$core" | grep -E 'Machine:.*ARM'
+          arm-webos-linux-gnueabi-readelf -h "$core" | grep -E 'Flags:.*soft-float ABI'
+          arm-webos-linux-gnueabi-readelf -d "$core" | grep NEEDED
+
+      - name: Upload webOS ARMv7a core
+        uses: actions/upload-artifact@v7
+        with:
+          name: fbneo-libretro-webos-armv7a
+          path: src/burner/libretro/fbneo_libretro.so
+          if-no-files-found: error
+          compression-level: 9
+
   release:
     if: >-
       ${{ always() &&
@@ -451,6 +514,7 @@ jobs:
       - linux-x64-devices
       - nintendo-switch
       - windows-x64
+      - webos-armv7a
     runs-on: ubuntu-22.04
     permissions:
       actions: read
