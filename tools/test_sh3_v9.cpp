@@ -176,6 +176,7 @@ static std::vector<V9LoopState> V9Loop(unsigned mode){
 	}
 	return v;
 }
+#ifndef SH3_V10_TEST
 int main(){
 	setvbuf(stdout,NULL,_IOLBF,0);V9Matrix();V9Guards();
 	auto a=V9Loop(0),b=V9Loop(1),c=V9Loop(2);
@@ -187,3 +188,4 @@ int main(){
 	setenv("FBNEO_CV1K_V9_LITERAL","0",1);
 	return RunV4BTests();
 }
+#endif

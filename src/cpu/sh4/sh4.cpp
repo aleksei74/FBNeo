@@ -4674,6 +4674,10 @@ void Sh3Cv1kV2Report()
 		if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1K V9 literal: built %llu calls %llu rounds %llu ops %llu rejected %llu\n"),
 			(unsigned long long)s.v9Built,(unsigned long long)s.v9Calls,(unsigned long long)s.v9Rounds,
 			(unsigned long long)s.v9Ops,(unsigned long long)s.v9Rejects);
+		if(cv1kV10Copy || cv1kV10Flow)bprintf(PRINT_UI,
+			_T("CV1K V10 copy: built %llu calls %llu rounds %llu ops %llu rejected %llu released %llu\n"),
+			(unsigned long long)s.v10CopyBuilt,(unsigned long long)s.v10CopyCalls,(unsigned long long)s.v10CopyRounds,
+			(unsigned long long)s.v10CopyOps,(unsigned long long)s.v10CopyRejects,(unsigned long long)s.v10Release);
 	}
 	if(cv1kC41Pages){
 		bprintf(PRINT_UI,_T("CV1K C41 directory: pages %u/%u slots %u/%u negative %llu pagefull %llu dirfull %llu deferred %llu\n"),
@@ -4702,6 +4706,19 @@ void Sh3Cv1kV2Report()
 			used[best]=true;const auto &h=cv1kC42Hot[best];
 			bprintf(PRINT_UI,_T("CV1K C42 hot: pc %08x op %04x reason %u count %u error %u\n"),
 				h.pc,unsigned(h.op),unsigned(h.reason),h.count,h.error);
+			// Cold, bounded diagnostics of the *live* local instruction
+			// shape, never a handler read or a ROM dump. Helps identify
+			// remaining protected BT/S slots and LZ back-reference forms.
+			if(cv1kV10Flow && h.pc<0xe0000000u && !(h.pc&1)){
+				const unsigned off=h.pc&SH3_PAGEM;
+				const auto *page=MemMapF[(h.pc&AM)>>SH3_SHIFT];
+				if((uintptr_t)page>=SH3_MAXHANDLER && off>=8 && off<=SH3_PAGE_SIZE-8){
+					const auto *w=(const UINT16*)(page+off);
+					bprintf(PRINT_UI,_T("CV1K V10 hot shape: pc %08x prev %04x %04x %04x %04x op %04x next %04x %04x %04x\n"),
+						h.pc,unsigned(w[-4]),unsigned(w[-3]),unsigned(w[-2]),unsigned(w[-1]),
+						unsigned(w[0]),unsigned(w[1]),unsigned(w[2]),unsigned(w[3]));
+				}
+			}
 		}
 	}
 	if(cv1kC43Enabled){
@@ -4935,6 +4952,13 @@ void Sh3SetCv1kNative(INT32 enable)
 		!cv1kV4CReuse && !cv1kV4CStitch &&
 		Cv1kPerformanceOption(getenv("FBNEO_CV1K_V9_LITERAL"),false);
 	if(cv1kV9Literal)bprintf(PRINT_UI,_T("CV1000 SH3 V9: resident literal decompressor enabled\n"));
+	cv1kV10Copy=cv1kC48Enabled && cv1kC45Enabled && cv1kDataLoopsEnabled &&
+		!cv1kV4CReuse && !cv1kV4CStitch && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_COPY"),false);
+	cv1kV10Literal=cv1kV9Literal && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_LITERAL"),false);
+	cv1kV10Flow=(cv1kV9Literal || cv1kV10Copy) && Cv1kPerformanceOption(getenv("FBNEO_CV1K_V10_FLOW"),false);
+	if(cv1kV10Copy||cv1kV10Literal||cv1kV10Flow)bprintf(PRINT_UI,
+		_T("CV1000 SH3 V10: counted copy %u folded literal %u linked data branches %u\n"),
+		unsigned(cv1kV10Copy),unsigned(cv1kV10Literal),unsigned(cv1kV10Flow));
 #endif
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 full literal kernel: %s\n"),
 		cv1kDataFullEnabled?_T("enabled"):_T("disabled"));

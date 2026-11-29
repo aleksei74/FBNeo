@@ -29,14 +29,15 @@ struct ResidentContext {
 	// V4B snapshot: 0=no pending IRQ, 1=pending without NMI,
 	// 2=pending with NMI. Native groups cannot change requests.
 	uint32_t irqState,srDirect;
-	uint32_t v9Calls,v9Rounds,v9Ops;
+	uint32_t v9Calls,v9Rounds,v9Ops,v10CopyCalls,v10CopyRounds,v10CopyOps;
 
 };
 static_assert(offsetof(ResidentContext,remaining)==80 &&
 	offsetof(ResidentContext,ras)==96 && offsetof(ResidentContext,dynamicSite)==224 &&
 	offsetof(ResidentContext,token)==232 && offsetof(ResidentContext,dynamicMap)==240 &&
 	offsetof(ResidentContext,reason)==248 && offsetof(ResidentContext,savedTarget)==260 && offsetof(ResidentContext,unknownToken)==264 && offsetof(ResidentContext,mach)==272 && offsetof(ResidentContext,fineWatch)==280 && offsetof(ResidentContext,frameToken)==288 && offsetof(ResidentContext,exactWatch)==296 && offsetof(ResidentContext,preciseStores)==304 && offsetof(ResidentContext,guardAddress)==308 && offsetof(ResidentContext,scratch)==312 && offsetof(ResidentContext,blitterBusy)==320 && offsetof(ResidentContext,ioHelper)==328 && offsetof(ResidentContext,savedLink)==336 && offsetof(ResidentContext,directIO)==344 && offsetof(ResidentContext,directScratch)==348 && offsetof(ResidentContext,directIdle)==352 && offsetof(ResidentContext,directDMA)==356 && offsetof(ResidentContext,dmaChcr0)==360 && offsetof(ResidentContext,portJ)==368 && offsetof(ResidentContext,directPort)==376 && offsetof(ResidentContext,dmaSwapped)==380 && offsetof(ResidentContext,irqState)==384 && offsetof(ResidentContext,srDirect)==388 &&
-	offsetof(ResidentContext,v9Calls)==392 && offsetof(ResidentContext,v9Rounds)==396 && offsetof(ResidentContext,v9Ops)==400,
+	offsetof(ResidentContext,v9Calls)==392 && offsetof(ResidentContext,v9Rounds)==396 && offsetof(ResidentContext,v9Ops)==400 &&
+	offsetof(ResidentContext,v10CopyCalls)==404 && offsetof(ResidentContext,v10CopyRounds)==408 && offsetof(ResidentContext,v10CopyOps)==412,
 	"resident context ABI");
 }
 extern "C" void fbneo_sh3_v3_enter(const void *,uint32_t *,uint32_t *,

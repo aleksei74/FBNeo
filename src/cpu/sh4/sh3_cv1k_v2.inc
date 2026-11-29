@@ -60,6 +60,7 @@ struct Cv1kV2Stats {
 	UINT64 v4bStatus,v4bBlocks;
 	UINT64 v4c2Adapters,v4c2Direct,v4c2Bytes,v4c2Saved,v4c2Carried,v4c2Fallback;
 	UINT64 v4dLiterals,v8Pairs,v8Branches,v9Built,v9Calls,v9Rounds,v9Ops,v9Rejects;
+	UINT64 v10CopyBuilt,v10CopyCalls,v10CopyRounds,v10CopyOps,v10CopyRejects,v10Release;
 };
 static Cv1kV2Stats cv1kV2Stats;
 static Cv1kV2Set *cv1kV2Fast;
@@ -103,7 +104,7 @@ struct Cv1kC4Block {
 	UINT16 reloadMask,dirtyMask;
 	UINT16 ops[Sh3Native::MaxOps];
 	UINT8 count,body,watch,edges;
-	bool active,trusted,v9Literal;
+	bool active,trusted,v9Literal,v10Copy;
 	UINT8 coherent,verifyCount;
 	UINT32 trialGroups,trialOps;
 	uint64_t retrySlice;
@@ -117,6 +118,7 @@ static Cv1kC4Block *cv1kC4Blocks;
 struct Cv1kV4CProfile {Sh3V2::V4CEdgeProfile live;uint64_t previous[3];};
 static Cv1kV4CProfile *cv1kV4CProfiles;
 static bool cv1kV4CReuse,cv1kV4CStitch,cv1kV4DLiterals,cv1kV8Fusion,cv1kV9Literal;
+static bool cv1kV10Copy,cv1kV10Literal,cv1kV10Flow;
 static unsigned cv1kV4CAdapterBytes;
 // Both emitters allocate non-hot GPRs in ascending guest-register
 // order to w9..w15. The target's list must be a nonempty prefix of
@@ -370,7 +372,7 @@ static void Cv1kV2Reset(){
 	delete[] cv1kV2Links;cv1kV2Links=NULL;cv1kV2LinkCount=0;cv1kV2LinkEnabled=false;
 	delete[] cv1kC3Regions;cv1kC3Regions=NULL;cv1kC3Count=0;cv1kC3Enabled=false;
 	delete[] cv1kC4Blocks;cv1kC4Blocks=NULL;
-	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=false;
+	delete[] cv1kV4CProfiles;cv1kV4CProfiles=NULL;cv1kV4CReuse=cv1kV4CStitch=cv1kV4DLiterals=cv1kV8Fusion=cv1kV9Literal=cv1kV10Copy=cv1kV10Literal=cv1kV10Flow=false;
 	delete[] cv1kC4Map;cv1kC4Map=NULL;Cv1kC4ResetCode();
 	cv1kC4Enabled=cv1kC4FrameOption=cv1kC4InFrame=cv1kV2RepeatOnly=cv1kC42Enabled=false;
 	cv1kC43Enabled=cv1kC43Auto=cv1kC44Enabled=cv1kC44Early=cv1kC45Enabled=cv1kC45Kernel=cv1kC46Enabled=cv1kC47Enabled=cv1kC47Compact=cv1kC47IO=cv1kC47Scratch=cv1kC47Profile=cv1kC48Enabled=cv1kC48DMA=cv1kC48Port=cv1kC48InlineIdle=cv1kV4BStatus=false;Cv1kC43ResetPolicy();
@@ -910,8 +912,14 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		MemMapR[sourcePage]==MemMapF[sourcePage] &&
 		Cv1kV2TrustedCode(pc,MemMapF[sourcePage]) &&
 		Cv1kDataDecode(v9Plan,code,available,1);
+	Cv1kDataPlan v10Plan={};
+	const bool v10=cv1kV10Copy && !v9 && available>=5 &&
+		Cv1kDataRam(pc,false) && MemMapR[sourcePage]==MemMapF[sourcePage] &&
+		Cv1kV2TrustedCode(pc,MemMapF[sourcePage]) &&
+		Cv1kDataDecode(v10Plan,code,available,0) && v10Plan.kind>=2;
 	if(v9)body=12;
-	while(!v9 && body<available && Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled,cv1kV4BStatus) &&
+	if(v10)body=5;
+	while(!v9 && !v10 && body<available && Sh3V2::GlobalCandidate(code[body],cv1kC42Enabled,cv1kV4BStatus) &&
 		Sh3V2::CompactEmitter::ResidentEligible(code,body+1,body+1)){
 		if((code[body]&0xf0ff)==0x4011){
 			if(!cv1kC45Kernel)break;
@@ -927,13 +935,30 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 		}
 		++body;
 	}
-	bool terminal=!v9 && body<available && Cv1kV2Terminal(code,body,available,pc,cv1kC44Enabled);
+	bool terminal=!v9 && !v10 && body<available && Cv1kV2Terminal(code,body,available,pc,cv1kC44Enabled);
 	bool relaxed=false;
-	if(!v9 && !terminal && body<available && cv1kC45Kernel)
+	if(!v9 && !v10 && !terminal && body<available && cv1kC45Kernel)
 		terminal=relaxed=Cv1kC45ReleaseBranch(code,body,available,pc);
+	// A known resident data kernel can receive the exact ordinary
+	// branch and slot directly. If the head retires, its incoming
+	// edge is unlinked by the existing generation machinery. This
+	// changes only fast-path dispatch, never guest branch semantics.
+	bool v10Released=false;
+	if(cv1kV10Flow && !v9 && !v10 && !terminal && body<available){
+		const UINT16 op=code[body];
+		if(op==0x8ff4 || op==0x8ffb || op==0x8bfa){
+			const bool delayed=Sh3V2::Delayed(op);
+			auto *target=Cv1kC4Find(Sh3V2::StaticTarget(op,pc+body*2));
+			if(target && ((op==0x8ff4 && target->v9Literal) ||
+				(op!=0x8ff4 && target->v10Copy)) &&
+				(!delayed || (body+1<available && Sh3V2::GlobalSafeSlot(code[body+1],cv1kC42Enabled)))){
+				terminal=relaxed=v10Released=true;
+			}
+		}
+	}
 	unsigned count=body+(terminal?1+unsigned(Sh3V2::Delayed(code[body])):0);
 	if(terminal && !Sh3V2::CompactEmitter::ResidentEligible(code,count,body,cv1kC44Enabled)){
-		terminal=false;count=body;
+		terminal=false;v10Released=false;count=body;
 	}
 	if(terminal && cv1kV2SelfLoop && !Sh3V2::GlobalDynamic(code[body],cv1kC44Enabled) &&
 		!Sh3V2::GlobalCall(code[body],cv1kC44Enabled) && Sh3V2::StaticTarget(code[body],pc+body*2)==pc){
@@ -949,7 +974,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	const unsigned watch=Cv1kV2WatchCode(MemMapF[(pc&AM)>>SH3_SHIFT]);
 	if(!watch){Cv1kV2Reject(learn);return true;}
 	auto &d=cv1kC4Blocks[cv1kC4Count];d={};
-	d.pc=pc;d.count=count;d.verifyCount=count>verifyEnd?count:verifyEnd;d.body=body;d.source=code;d.watch=watch;d.v9Literal=v9;
+	d.pc=pc;d.count=count;d.verifyCount=count>verifyEnd?count:verifyEnd;d.body=body;d.source=code;d.watch=watch;d.v9Literal=v9;d.v10Copy=v10;
 	d.mapVersion=cv1kV2MapVersion;d.stamp.liveGeneration=&cv1kV2Generations[watch];
 	const unsigned cellOff=pc&SH3_PAGEM;
 	if(cv1kC43FineWatch && (cellOff>>8)==((cellOff+d.verifyCount*2-1)>>8))
@@ -964,7 +989,7 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	// No additional P4 rescue code for CPUs without the explicit board contract.
 	global.c47Scratch=cv1kC47Scratch && cv1kV2ScratchRam;
 	global.c48DMA=cv1kC48DMA && cv1kC48Chcr0;global.c48Port=cv1kC48Port && cv1kC48PortJ;
-	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;global.v8Fusion=cv1kV8Fusion;
+	global.c48InlineIdle=cv1kC48InlineIdle;global.v4bSR=cv1kV4BStatus;global.v8Fusion=cv1kV8Fusion;global.v10Literal=cv1kV10Literal;
 	global.v4cReuse=cv1kV4CReuse||cv1kV4CStitch;global.v4cStitch=cv1kV4CStitch;
 	if(cv1kV4CProfiles)for(unsigned i=0;i<3;i++){
 		auto &p=cv1kV4CProfiles[cv1kC4Count*3+i];p={};global.v4cProfile[i]=&p.live;
@@ -1002,7 +1027,9 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	Sh3V2::CompactEmitter emit(words);unsigned unused=0;
 	const uint8_t v9Regs[]={v9Plan.flag,v9Plan.src,v9Plan.dst,v9Plan.value,
 		v9Plan.counter,v9Plan.bits,v9Plan.temp};
+	const uint8_t v10Regs[]={v10Plan.src,v10Plan.dst,v10Plan.value,v10Plan.counter};
 	if(!(v9?emit.BuildV9Literal(code,pc,v9Regs,global):
+		v10?emit.BuildV10Copy(pc,v10Regs,v10Plan.width,v10Plan.kind==3,global):
 		emit.BuildResident(code,count,pc,body,NULL,0,NULL,unused,false,0,&global))){
 		Cv1kV2Reject(learn);return true;
 	}
@@ -1053,6 +1080,8 @@ static bool Cv1kC4Compile(UINT32 pc,const UINT16 *code,unsigned available,Cv1kV2
 	}
 	++cv1kV2Stats.globalBuilt;cv1kV2Stats.globalDT+=nDT;cv1kV2Stats.v4dLiterals+=nLiterals;
 	if(v9){++cv1kV2Stats.v9Built;cv1kDataHeadPC=pc;}
+	if(v10)++cv1kV2Stats.v10CopyBuilt;
+	if(v10Released)++cv1kV2Stats.v10Release;
 	cv1kV2Stats.v8Pairs+=global.v8Pairs;cv1kV2Stats.v8Branches+=global.v8Branches;
 	if(cv1kV4BStatus)for(unsigned i=0;i<body;i++)if(Sh3V2::V4BStatus(code[i])){
 		++cv1kV2Stats.v4bBlocks;break;
@@ -1623,7 +1652,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		if(d->stamp.token!=Cv1kC4BlockToken(*d) || d->stamp.generation!=*d->stamp.liveGeneration){
 			if(!Cv1kC4Warm(*d))break;
 		}
-		if(unsigned(m_sh4_icount)<(d->v9Literal?4u:unsigned(d->count)))break;
+		if(unsigned(m_sh4_icount)<(d->v9Literal||d->v10Copy?4u:unsigned(d->count)))break;
 		if(!cv1kC41Pages)Cv1kC4MapTarget(*d);
 		const UINT8 *idle=NULL;
 		if(cv1kIdleBatchEnabled && Cv1kIsIdlePage(MemMapRL[0xc00]))idle=cv1kIdlePage;
@@ -1655,10 +1684,14 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 			c.srDirect=0;
 		}
 		if(cv1kV9Literal)c.v9Calls=c.v9Rounds=c.v9Ops=0;
+		if(cv1kV10Copy)c.v10CopyCalls=c.v10CopyRounds=c.v10CopyOps=0;
 		fbneo_sh3_v3_enter((const UINT8*)cv1kV2Code.ExecBase()+d->offset,
 			m_r,&m_sr,&m_ea,&c);
 		if(cv1kV9Literal){
 			cv1kV2Stats.v9Calls+=c.v9Calls;cv1kV2Stats.v9Rounds+=c.v9Rounds;cv1kV2Stats.v9Ops+=c.v9Ops;
+		}
+		if(cv1kV10Copy){
+			cv1kV2Stats.v10CopyCalls+=c.v10CopyCalls;cv1kV2Stats.v10CopyRounds+=c.v10CopyRounds;cv1kV2Stats.v10CopyOps+=c.v10CopyOps;
 		}
 		cv1kV2Stats.c46PreciseStores+=c.preciseStores;
 		if(cv1kV4BStatus)cv1kV2Stats.v4bStatus+=c.srDirect;
@@ -1701,6 +1734,7 @@ static __attribute__((noinline)) unsigned Cv1kC4Run(UINT32 pc,Cv1kC4Block *root)
 		case 2:++cv1kV2Stats.globalCold;break;
 		case 3:++cv1kV2Stats.globalBudget;return finish();
 		case 28:++cv1kV2Stats.v9Rejects;return finish();
+		case 29:++cv1kV2Stats.v10CopyRejects;return finish();
 		case 20:case 21:case 22:case 23:case 24:case 25:case 26:case 27:
 			++cv1kV2Stats.c46Guard[c.reason-20];
 			if(cv1kC47Profile && (c.reason==20+Sh3V2::GuardP4 || c.reason==20+Sh3V2::GuardHandler)){

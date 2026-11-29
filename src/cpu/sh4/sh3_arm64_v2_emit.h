@@ -193,7 +193,7 @@ struct GlobalBuild {
 	uint32_t *v4cReuseEntry;
 	V4CEdgeProfile *v4cProfile[3];
 	const uint8_t *v4dLiteral[64];
-	bool v8Fusion;
+	bool v8Fusion,v10Literal;
 	unsigned v8Pairs,v8Branches;
 };
 static_assert(sizeof(GlobalStamp)==24,"C4 stamp ABI");
@@ -781,21 +781,21 @@ public:
 			g.v4cSafeEdge[i]=false;g.patch[i]=p_;g.target[i]=dest;
 			*p_++=0x14000001u;cold(dest,g.paged?5:2);
 		};
-		auto record=[&](){
+		auto record=[&](unsigned calls){
 			// w6=rounds, w7=guest ops, w8=cycles. Preserve both
 			// normal native accounting and separate literal coverage.
-			add(3,3,7);sub(29,29,8);addi(4,4,1);
-			LdrW(16,22,392);addi(16,16,1);store(16,22,392);
+			add(3,3,7);sub(29,29,8);addi(4,4,calls);
+			LdrW(16,22,392);addi(16,16,calls);store(16,22,392);
 			LdrW(16,22,396);add(16,16,6);store(16,22,396);
 			LdrW(16,22,400);add(16,16,7);store(16,22,400);
 		};
-		auto debitLaps=[&](unsigned opDiscount,unsigned cycleDiscount){
+		auto lapCosts=[&](unsigned opDiscount,unsigned cycleDiscount){
 			add(7,6,6,1);add(8,6,7,2); // 13 * laps
 			*p_++=0x531e7400u|(7<<5)|7; // lsl w7,w7,#2 = 12*laps
 			if(opDiscount)subi(7,7,opDiscount);
 			if(cycleDiscount)subi(8,8,cycleDiscount);
-			record();
 		};
+		auto debitLaps=[&](unsigned opDiscount,unsigned cycleDiscount){lapCosts(opDiscount,cycleDiscount);record(1);};
 		uint32_t *fails[24];unsigned failCond[24],nf=0;
 		auto fail=[&](unsigned cond){fails[nf]=p_++;failCond[nf++]=cond;};
 		*p_++=0xd50324dfu; // BTI jc
@@ -854,13 +854,25 @@ public:
 		shift(temp,flag,6);*p_++=0x13001c00u|(temp<<5)|flag;
 		sub(bits,bits,6);cmpi(bits,0);uint32_t *bitDone=p_++;
 		// The only other admitted stop is a negative shifted flag.
-		setT(0);Imm32(1,pc);ea(1);debitLaps(0,0);
-		cmpi(29,4);uint32_t *shortTail=p_++;
+		setT(0);Imm32(1,pc);ea(1);
+		uint32_t *shortTail,*combined=NULL;
+		if(g.v10Literal){
+			// A positive run ending on a negative flag used to update
+			// six resident counters twice. Fold both exits into one
+			// debit, retaining the original two-entry statistics.
+			lapCosts(0,0);sub(16,29,8);cmpi(16,4);shortTail=p_++;
+			addi(7,7,2);addi(8,8,4);record(2);
+			Imm32(1,pc+4);Imm32(7,flagExit);ea(7);combined=p_++;
+		}else{
+			debitLaps(0,0);cmpi(29,4);shortTail=p_++;
+		}
 		uint32_t *negativePath=p_;
 		BC(negative,negativePath,11);
 		cmpi(29,4);fail(3);
 		setT(0);Imm32(1,pc+4);Imm32(7,flagExit);ea(7);
-		Imm(6,0);Imm(7,2);Imm(8,4);record();edge(flagExit);
+		Imm(6,0);Imm(7,2);Imm(8,4);record(1);
+		if(combined)B(combined,p_);
+		edge(flagExit);
 		BC(countDone,p_,0);
 		subi(7,6,1);shift(temp,flag,7);
 		*p_++=0x13001c00u|(temp<<5)|flag;sub(bits,bits,7);
@@ -869,7 +881,7 @@ public:
 		BC(bitDone,p_,0);
 		setT(1);Imm32(1,bitExit);subi(7,dst,1);ea(7);
 		debitLaps(0,1);edge(bitExit);
-		BC(shortTail,p_,3);flush();cold(pc,3);
+		BC(shortTail,p_,3);if(g.v10Literal)debitLaps(0,0);flush();cold(pc,3);
 		// All positive guards precede the first load/store and all
 		// guest mutations. A failed negative budget likewise leaves
 		// state unchanged (the post-copy path already checked it).
@@ -881,6 +893,100 @@ public:
 		const uint64_t ptr=(uintptr_t)g.stamp;*p_++=uint32_t(ptr);*p_++=uint32_t(ptr>>32);
 		g.v4cReloadMask=used_&~ResidentHotMask;g.v4cDirtyMask=dirty_&~ResidentHotMask;
 		return g.count==3;
+	}
+	// V10: five-op counted copy, including forward-overlapping LZ
+	// copies. Full runs only; short budget, uncertain maps, watched
+	// destinations and page crossings retain the original kernel.
+	// Delayed BF/S falls through to the *unexecuted* slot on its
+	// terminal lap. Never speculatively execute that instruction.
+	bool BuildV10Copy(uint32_t pc,const uint8_t *regs,unsigned width,bool delayed,GlobalBuild &g){
+		if(!g.trusted || g.v4cReuse || g.v4cStitch ||
+			(width!=1 && width!=2 && width!=4))return false;
+		resident_=extended_=true;pc_=pc;global_=&g;
+		for(unsigned i=0;i<4;i++){
+			if(regs[i]>=16 || (used_&(1u<<regs[i])))return false;
+			used_|=1u<<regs[i];
+		}
+		dirty_=used_;
+		auto add=[&](unsigned d,unsigned a,unsigned b,unsigned shift=0){*p_++=0x0b000000u|(b<<16)|(shift<<10)|(a<<5)|d;};
+		auto addi=[&](unsigned d,unsigned a,unsigned n){*p_++=0x11000000u|(n<<10)|(a<<5)|d;};
+		auto subi=[&](unsigned d,unsigned a,unsigned n){*p_++=0x51000000u|(n<<10)|(a<<5)|d;};
+		auto cmp=[&](unsigned a,unsigned b){*p_++=0x6b00001fu|(b<<16)|(a<<5);};
+		auto cmpi=[&](unsigned a,unsigned n){*p_++=0x7100001fu|(n<<10)|(a<<5);};
+		auto ubfx=[&](unsigned d,unsigned a,unsigned lo,unsigned n){*p_++=0x53000000u|(lo<<16)|((lo+n-1)<<10)|(a<<5)|d;};
+		auto store=[&](unsigned r,unsigned base,unsigned off){*p_++=0xb9000000u|((off/4)<<10)|(base<<5)|r;};
+		auto cold=[&](uint32_t dest,unsigned why){Imm32(16,dest);Imm(6,why);store(6,22,248);*p_++=0xd65f03c0u;};
+		uint32_t *fails[24];unsigned conds[24],nf=0;
+		auto fail=[&](unsigned cond){fails[nf]=p_++;conds[nf++]=cond;};
+		*p_++=0xd50324dfu;
+		uint32_t *stamp=p_++;
+		*p_++=0xa9401e26u;
+		if(g.frameToken){LdrX(8,22,288);*p_++=0xeb0800dfu;}
+		else *p_++=0xeb1400dfu;
+		uint32_t *epochMiss=p_++;
+		LdrX(17,17,16);LdrX(17,17,0);*p_++=0xeb1100ffu;
+		uint32_t *genMiss=p_++;
+		for(unsigned i=0,h=9;i<16;i++){
+			if(i<5)reg_[i]=23+i;
+			else if(i==15)reg_[i]=28;
+			else if(used_&(1u<<i)){reg_[i]=h++;LdrW(R(i),19,i*4);}
+		}
+		const unsigned src=R(regs[0]),dst=R(regs[1]),value=R(regs[2]),count=R(regs[3]);
+		const unsigned shift=width==1?0:width==2?1:2;
+		cmpi(count,0);fail(0);Imm(6,4096);cmp(count,6);fail(8);
+		// cost = 6*n-2 (delayed) or 7*n-2 (ordinary).
+		add(7,count,count,1);add(7,delayed?31:count,7,1);subi(7,7,2);
+		cmp(29,7);fail(3);
+		add(6,31,count,shift); // bytes, unchanged until both maps resolve
+		auto map=[&](unsigned a,unsigned host,bool write){
+			ubfx(7,a,29,3);cmpi(7,7);fail(0);
+			ubfx(7,a,24,5);cmpi(7,12);fail(1);
+			if(shift){ubfx(7,a,0,shift);cmpi(7,0);fail(1);}
+			ubfx(7,a,0,16);add(7,7,6);Imm32(8,65536);cmp(7,8);fail(8);
+			ubfx(8,a,16,13);
+			if(write){
+				LdrX(7,22,64);*p_++=0xf10000ffu;fail(0);
+				*p_++=0x386868e7u;cmpi(7,0);fail(1);
+			}
+			LdrX(host,22,write?16:width==4?8:0);
+			*p_++=0xf8687800u|(host<<5)|host;
+			*p_++=0xf100201fu|(host<<5);fail(3);
+		};
+		map(src,16,false);map(dst,17,true);
+		*p_++=Mov(8,count);
+		auto *loop=p_;
+		ubfx(7,src,0,16);
+		if(width==1)*p_++=0x520000e7u;
+		// Byte/word loads sign extend; long copies keep host word order
+		// until the final register value. Each load precedes its store.
+		*p_++=(width==1?0x38e76a00u:width==2?0x78e76a00u:0xb8676a00u)|value;
+		ubfx(7,dst,0,16);
+		if(width==1)*p_++=0x520000e7u;
+		*p_++=(width==1?0x38276a20u:width==2?0x78276a20u:0xb8276a20u)|value;
+		addi(src,src,width);addi(dst,dst,width);
+		*p_++=0x71000508u;auto *again=p_++;BC(again,loop,1);
+		if(width==4)*p_++=0x13804000u|(value<<16)|(value<<5)|value;
+		subi(7,dst,width);store(7,21,0); // final store EA
+		if(delayed)subi(dst,dst,width); // terminal slot still pending as normal op
+		add(7,count,count,2); // 5*n
+		if(delayed)subi(7,7,1);
+		add(8,count,count,1);add(8,delayed?31:count,8,1);subi(8,8,2);
+		add(3,3,7);*p_++=0x4b0803bdu;addi(4,4,1);
+		LdrW(16,22,404);addi(16,16,1);store(16,22,404);
+		LdrW(16,22,408);add(16,16,count);store(16,22,408);
+		LdrW(16,22,412);add(16,16,7);store(16,22,412);
+		Imm(count,0);Imm(7,1);*p_++=0x330000e5u;
+		for(unsigned i=0;i<16;i++)if((dirty_&~ResidentHotMask)&(1u<<i))store(R(i),19,i*4);
+		const uint32_t next=pc+(delayed?8:10);Imm32(1,next);
+		g.count=1;g.v4cSafeEdge[0]=false;g.patch[0]=p_;g.target[0]=next;
+		*p_++=0x14000001u;cold(next,g.paged?5:2);
+		for(unsigned i=0;i<nf;i++)BC(fails[i],p_,conds[i]);
+		cold(pc,29);BC(epochMiss,p_,1);BC(genMiss,p_,1);cold(pc,1);
+		if((p_-stamp)&1)*p_++=0xd503201fu;
+		*stamp=0x58000011u|((uint32_t(p_-stamp)&0x7ffffu)<<5);
+		const uint64_t ptr=(uintptr_t)g.stamp;*p_++=uint32_t(ptr);*p_++=uint32_t(ptr>>32);
+		g.v4cReloadMask=used_&~ResidentHotMask;g.v4cDirtyMask=dirty_&~ResidentHotMask;
+		return true;
 	}
 	bool BuildResident(const uint16_t *ops,unsigned count,uint32_t pc,unsigned body,
 			const uint32_t *pcs,unsigned nPC,ResidentFixup *edges,unsigned &nEdge,
