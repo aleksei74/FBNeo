@@ -1901,6 +1901,30 @@ static INT32 GameInpSpecialOne(struct GameInp* pgi, INT32 nPlayer, char* szb, ch
 		}
 	}
 
+	// Top Skater
+	if ((parentrom && strcmp(parentrom, "topskatr") == 0) ||
+		(drvname && strcmp(drvname, "topskatr") == 0)
+	) {
+		if (strcmp("Slide Left", description) == 0) {
+			GameInpAnalog2RetroInpAnalog(pgi, nPlayer, RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_INDEX_ANALOG_BUTTON, description);
+		}
+		if (strcmp("Slide Right", description) == 0) {
+			GameInpAnalog2RetroInpAnalog(pgi, nPlayer, RETRO_DEVICE_ID_JOYPAD_R2, RETRO_DEVICE_INDEX_ANALOG_BUTTON, description);
+		}
+	}
+
+	// Wave Runner
+	if ((parentrom && strcmp(parentrom, "waverunr") == 0) ||
+		(drvname && strcmp(drvname, "waverunr") == 0)
+	) {
+		if (strcmp("Roll", description) == 0) {
+			GameInpAnalog2RetroInpAnalog(pgi, nPlayer, RETRO_DEVICE_ID_ANALOG_X, RETRO_DEVICE_INDEX_ANALOG_RIGHT, description);
+		}
+		if (strcmp("Pitch", description) == 0) {
+			GameInpAnalog2RetroInpAnalog(pgi, nPlayer, RETRO_DEVICE_ID_ANALOG_Y, RETRO_DEVICE_INDEX_ANALOG_RIGHT, description);
+		}
+	}
+
 	if (bStreetFighterLayout) {
 		if (strncmp("Buttons 3x Punch", description, 16) == 0)
 			GameInpDigital2RetroInpKey(pgi, nPlayer, RETRO_DEVICE_ID_4TH_COL_TOP, description, RETRO_DEVICE_JOYPAD, GIT_MACRO_AUTO);
@@ -2619,6 +2643,23 @@ static INT32 GameInpOtherOne(struct GameInp* pgi, char* szi, char *szn)
 	// "Service" is required to use the "Taito code" in Taito F3
 	if ((systemname && strcmp(systemname, "Taito F3 System") == 0)) {
 		if (strcmp("Service 1", szn) == 0) {
+			GameInpDigital2RetroInpKey(pgi, 0, RETRO_DEVICE_ID_JOYPAD_R3, szn);
+		}
+	}
+
+	// "Service" is required to navigate service menu in some model2 games
+	if ((parentrom && strcmp(parentrom, "skytargt") == 0) ||
+		(drvname && strcmp(drvname, "skytargt") == 0) ||
+		(parentrom && strcmp(parentrom, "topskatr") == 0) ||
+		(drvname && strcmp(drvname, "topskatr") == 0) ||
+		(parentrom && strcmp(parentrom, "rchase2") == 0) ||
+		(drvname && strcmp(drvname, "rchase2") == 0) ||
+		(parentrom && strcmp(parentrom, "gunblade") == 0) ||
+		(drvname && strcmp(drvname, "gunblade") == 0) ||
+		(parentrom && strcmp(parentrom, "von") == 0) ||
+		(drvname && strcmp(drvname, "von") == 0)
+	) {
+		if (strcmp("Service", szn) == 0) {
 			GameInpDigital2RetroInpKey(pgi, 0, RETRO_DEVICE_ID_JOYPAD_R3, szn);
 		}
 	}
