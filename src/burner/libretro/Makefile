@@ -667,13 +667,12 @@ CTVMAKE_EXE = ctvmake$(EXE_EXT)
 PGM_SPRITE_CREATE_EXE = pgmspritecreate$(EXE_EXT)
 EXE_PREFIX = ./
 
-# backward compatibility (make less than 4.4 doesn't support .WAIT)
-.WAIT:
-
 .PHONY: all clean generate-files generate-files-clean clean-objs
 
 ifeq ($(REGEN_HEADERS), 1)
-all: generate-files .WAIT $(TARGET)
+# Finish regeneration before the parallel build, including on GNU Make 4.3.
+all: generate-files
+	$(MAKE) REGEN_HEADERS=0 $(TARGET)
 else
 all: $(TARGET)
 endif
