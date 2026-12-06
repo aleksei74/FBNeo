@@ -21,6 +21,8 @@ UINT8 serflash_io_read();
 // Even byte count, even direct-RAM address, contained in one mapped page.
 void serflash_io_read_words(UINT8 *dst, UINT32 bytes);
 UINT8 serflash_ready_read();
+// Page-read busy time, in units supplied by time_cb. NULL disables timing.
+void serflash_set_read_timing(INT64 (*time_cb)(), INT64 read_time);
 
 UINT8 serflash_n3d_flash_read(INT32 offset);
 void serflash_n3d_flash_cmd_write(INT32 offset, UINT8 data);

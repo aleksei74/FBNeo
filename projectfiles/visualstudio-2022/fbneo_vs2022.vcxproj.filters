@@ -1372,6 +1372,9 @@
     <ClCompile Include="..\..\src\cpu\sh4\sh4.cpp">
       <Filter>cpus\sh4</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\cpu\sh4\sh4_official.cpp">
+      <Filter>cpus\sh4</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\cpu\rv32\rv32.cpp">
       <Filter>cpus\rv32</Filter>
     </ClCompile>
