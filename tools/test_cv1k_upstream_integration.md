@@ -61,3 +61,58 @@ reference separately because emulated slowdown changes the workload.
 Port the official portable SIMD and weighted band ideas only after
 measuring the existing packed renderer. Reconcile native instruction,
 memory, DMA and timer accounting before allowing timing in native blocks.
+
+## Phase 2: portable SIMD and weighted band scheduler
+
+From the same pinned upstream commit, import the SSE2/NEON helper
+interface (fixed-width types for standalone tests) and use it in the
+expanded VRAM copy path on SSE2 and ARMv7 NEON hosts. The existing
+AArch64 NEON and packed V8 kernels remain unchanged. Scalar and
+ordered-overlap fallbacks are retained; FBNEO_EPIC12_NO_NEON still
+disables vector paths for differential fixtures.
+
+Adapt upstream's difference-array row cost accumulation to the existing
+V13 weighted 8-row bins: constant-time updates per clipped draw,
+one prefix pass per eligible list. The old two-lane cut, exact hazards,
+segmented planner and tile-first path are preserved. For large lists
+with no read/write tile collision, permit three or four balanced bands,
+with every worker joined before the list returns. Pixel count, draw
+order within each band and emulated delay are preserved. Uploads,
+geometry hazards and cross-band dependencies keep the existing paths.
+Minimum work: 180000 pixels per band; reject badly skewed bands.
+
+Default maximum is 2 bands on four-core devices, 3 on 6-7 CPUs, 4 on
+8+ CPUs. FBNEO_CV1K_BLIT_BANDS=2/3/4 overrides the limit, capped to
+online CPUs minus one. This is deliberately conservative on RK3566
+and H700 because CPU contention has not been measured. The existing
+async/thread-sync requirements still apply. New CV1K BANDS profiling
+line reports actual 3/4-band list counts per 120 frames.
+
+Validation:
+- test_epic12_bands.cpp: 4000 random lists match the original per-bin
+  costs exactly; 7976 accepted multi-band plans preserve total load
+  and cut geometry; narrow/skewed and overflow rejection checks.
+- test_epic12_fast.cpp: x64 SSE2 and scalar, ARM64 NEON under QEMU;
+  every 16-bit upload word and 20000 forward/reversed overlap cases
+  pass per configuration. ARM64 exact lookup checks also pass.
+- test_epic12_band_workers.cpp: AArch64 cross-compiled at O0 and
+  executed under QEMU; 72 comparisons against the actual serial
+  renderer (2/3/4 bands, packed and expanded VRAM), matching pixels
+  and delay, hazard rejection, joins and profiling counters.
+- ARM64 EPIC12 and CV1000 driver syntax and x64 EPIC12 syntax pass.
+- Phase 1 full Linux ARM64 CI succeeded. Phase 2 whole-core build
+  and real-device performance are not yet measured. ARMv7 SIMD
+  is not locally executed (no ARMv7 cross-compiler).
+- V13 native CPU code and official CPU backend are unchanged in
+  phase 2. The official cached interpreter's cycle model still
+  cannot simply be mixed into V13 native blocks.
+
+Reproduce the portable checks from the repository root:
+```sh
+g++ -O2 -std=c++11 tools/test_epic12_bands.cpp -o /tmp/test_epic12_bands
+/tmp/test_epic12_bands
+g++ -O3 -std=c++11 tools/test_epic12_fast.cpp -o /tmp/epic12-fast-sse2
+/tmp/epic12-fast-sse2
+g++ -O3 -std=c++11 -DBURN_NO_SIMD tools/test_epic12_fast.cpp -o /tmp/epic12-fast-scalar
+/tmp/epic12-fast-scalar
+```

@@ -9,6 +9,8 @@
 #include <vector>
 static INT32 TestLog(INT32,TCHAR*,...){return 0;}
 INT32 (__cdecl *bprintf)(INT32,TCHAR*,...)=TestLog;
+namespace Cv1kCpu { Backend backend=V13; }
+namespace Cv1kOfficial { void Sh3BusStall(INT32){} void Sh3BurnCycles(INT32){} }
 static std::vector<UINT8> stateStream;
 static size_t statePos=0;
 static bool stateLoading=false;

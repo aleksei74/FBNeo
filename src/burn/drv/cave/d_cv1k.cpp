@@ -303,6 +303,9 @@ static void Cv1kProfileFrame(UINT64 start) {
 	bprintf(PRINT_UI,_T("CV1K PARALLEL: split %llu fallback %llu\n"),
 		(unsigned long long)(blit.parallelJobs-cv1kPrevBlit.parallelJobs),
 		(unsigned long long)(blit.parallelFallback-cv1kPrevBlit.parallelFallback));
+	bprintf(PRINT_UI,_T("CV1K BANDS: three %llu four %llu\n"),
+		(unsigned long long)(blit.weightedBand3-cv1kPrevBlit.weightedBand3),
+		(unsigned long long)(blit.weightedBand4-cv1kPrevBlit.weightedBand4));
 	bprintf(PRINT_UI,_T("CV1K SEGMENT: jobs %llu parallel ranges %llu\n"),
 		(unsigned long long)(blit.segmentedJobs-cv1kPrevBlit.segmentedJobs),
 		(unsigned long long)(blit.segmentedRanges-cv1kPrevBlit.segmentedRanges));

@@ -26,6 +26,7 @@ struct Epic12PerfStats {
 	UINT64 splitReject[EPIC12_SPLIT_REASONS];
 	UINT64 segmentedJobs, segmentedRanges, laneRanges, tileJobs, tilePhases, tileDraws;
 	UINT64 tileFirstHits, planNs, tilePlanNs;
+	UINT64 weightedBand3, weightedBand4;
 };
 void epic12_set_perf_enabled(bool enabled);
 void epic12_get_perf_stats(Epic12PerfStats *stats);

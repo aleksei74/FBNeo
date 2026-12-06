@@ -8,6 +8,9 @@
 #define EPIC12_NEON 1
 #else
 #define EPIC12_NEON 0
+#if !defined(FBNEO_EPIC12_NO_NEON)
+#include "../burn_simd.h"
+#endif
 #endif
 namespace Epic12Fast {
 inline uint32_t Expand(uint16_t p) {
@@ -167,6 +170,25 @@ inline void CopyRow(uint32_t *dst,const uint32_t *src,size_t n,bool transparent)
 			vst1q_u32(dst+i,p);
 		}
 		if (count==n) return;
+		src=Flip?start-count:start+count;
+		dst+=count;
+		n-=count;
+#elif defined(BURN_SIMD)
+		// The upstream portable SIMD interface supplies SSE2 and ARMv7
+		// NEON. Keep AArch64's established faster transparency path above.
+		const v128 flag=v128_set32(0x20000000u),zero=v128_set32(0);
+		const uint32_t *start=src;
+		const size_t count=n&~size_t(3);
+		for(size_t i=0;i<count;i+=4) {
+			v128 p=v128_load(Flip?start-i-3:start+i);
+			if(Flip)p=v128_rev32(p);
+			if(transparent) {
+				const v128 mask=v128_cmpeq32(v128_and(p,flag),zero);
+				p=v128_sel(mask,v128_load(dst+i),p);
+			}
+			v128_store(dst+i,p);
+		}
+		if(count==n)return;
 		src=Flip?start-count:start+count;
 		dst+=count;
 		n-=count;

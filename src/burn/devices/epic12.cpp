@@ -14,6 +14,7 @@ Redistributions may not be sold, nor may they be used in a commercial product or
 #include "thready.h"
 #include "rectangle.h"
 #include "epic12_fast.h"
+#include "epic12_bands.h"
 #include "epic12_packed.h"
 #include "epic12_packed_v4.h"
 #include "epic12_packed_v8.h"
@@ -368,8 +369,17 @@ static std::atomic<UINT64> blitWorkerNs{0}, blitParallelJobs{0}, blitParallelFal
 static std::atomic<UINT64> blitSplitReject[EPIC12_SPLIT_REASONS];
 static std::atomic<UINT64> blitSegmentedJobs{0}, blitSegmentedRanges{0}, blitLaneRanges{0}, blitTileJobs{0}, blitTilePhases{0}, blitTileDraws{0};
 static std::atomic<UINT64> blitTileFirstHits{0},blitPlanNs{0},blitTilePlanNs{0};
+static std::atomic<UINT64> blitWeightedBand3{0},blitWeightedBand4{0};
 #if EPIC12_NEON && THREADY == THREADY_PTHREAD
 static threadystruct blitHelper;
+// Upstream-style persistent band workers, only for dependency-free lists.
+// On quad-core handhelds retain two lanes by default; 3/4 are selectable.
+static threadystruct blitExtra[2];
+static unsigned blitBandCount=2;
+static Epic12Bands::Plan blitBandPlan;
+static UINT64 blitExtraDelay[2];
+static void gfx_band2_cb();
+static void gfx_band3_cb();
 static bool blitParallelReady, blitParallelAllowed;
 static bool blitSegmentsEnabled=true, blitPreciseEnabled=true, blitTilesEnabled=false;
 static bool blitTileFirstEnabled=true,blitTilePreferred=false;
@@ -402,6 +412,8 @@ void epic12_set_perf_enabled(bool enabled)
 	blitTileFirstHits.store(0,std::memory_order_relaxed);
 	blitPlanNs.store(0,std::memory_order_relaxed);
 	blitTilePlanNs.store(0,std::memory_order_relaxed);
+	blitWeightedBand3.store(0,std::memory_order_relaxed);
+	blitWeightedBand4.store(0,std::memory_order_relaxed);
 	blitJobAsync=false;
 }
 
@@ -412,7 +424,8 @@ void epic12_get_perf_stats(Epic12PerfStats *stats)
 		blitParallelJobs.load(std::memory_order_relaxed),blitParallelFallback.load(std::memory_order_relaxed),{},
 		blitSegmentedJobs.load(std::memory_order_relaxed),blitSegmentedRanges.load(std::memory_order_relaxed),blitLaneRanges.load(std::memory_order_relaxed),
 		blitTileJobs.load(std::memory_order_relaxed),blitTilePhases.load(std::memory_order_relaxed),blitTileDraws.load(std::memory_order_relaxed),
-		blitTileFirstHits.load(std::memory_order_relaxed),blitPlanNs.load(std::memory_order_relaxed),blitTilePlanNs.load(std::memory_order_relaxed)};
+		blitTileFirstHits.load(std::memory_order_relaxed),blitPlanNs.load(std::memory_order_relaxed),blitTilePlanNs.load(std::memory_order_relaxed),
+		blitWeightedBand3.load(std::memory_order_relaxed),blitWeightedBand4.load(std::memory_order_relaxed)};
 	for (unsigned i=0;i<EPIC12_SPLIT_REASONS;i++) stats->splitReject[i]=blitSplitReject[i].load(std::memory_order_relaxed);
 }
 
@@ -448,6 +461,9 @@ void epic12_exit()
 	thready.notify_wait();
 	thready.exit();
 #if EPIC12_NEON && THREADY == THREADY_PTHREAD
+	for(unsigned i=2;i<blitBandCount;i++)blitExtra[i-2].exit();
+	blitBandCount=2;
+	blitBandPlan.count=0;
 	if (blitParallelReady) blitHelper.exit();
 	blitParallelReady=false;
 #endif
@@ -545,6 +561,23 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 		blitHelper.init(gfx_helper_cb);
 		blitParallelReady=blitHelper.is_threaded()!=0;
 	}
+	blitBandCount=2;
+	blitBandPlan.count=0;
+	if(blitParallelReady) {
+		const unsigned cpus=thready_cpu_count();
+		unsigned want=cpus>=8?4:cpus>=6?3:2;
+		const char *bands=getenv("FBNEO_CV1K_BLIT_BANDS");
+		if(bands && bands[0]>='2' && bands[0]<='4' && !bands[1])want=bands[0]-'0';
+		// Reserve at least one host CPU for SH3.
+		if(want>cpus-1)want=cpus-1;
+		for(unsigned i=2;i<want;i++) {
+			blitExtra[i-2].init(i==2?gfx_band2_cb:gfx_band3_cb);
+			if(!blitExtra[i-2].is_threaded())break;
+			++blitBandCount;
+		}
+	}
+	bprintf(PRINT_UI,_T("CV1000 EPIC12 weighted bands: max %u (dependency-free lists)\n"),
+		blitParallelReady?blitBandCount:1);
 	bprintf(PRINT_UI,_T("CV1000 EPIC12 safe row parallel: %s\n"),blitParallelReady?_T("enabled"):_T("disabled"));
 	bprintf(PRINT_UI,_T("CV1000 EPIC12 segmented parallel: %s\n"),(blitParallelReady && blitSegmentsEnabled)?_T("enabled"):_T("disabled"));
 	bprintf(PRINT_UI,_T("CV1000 EPIC12 exact cross-lane hazards: %s\n"),(blitParallelReady && blitPreciseEnabled)?_T("enabled"):_T("disabled"));
@@ -1407,7 +1440,7 @@ static bool gfx_lanes_independent(UINT32 addr,UINT32 end,rectangle clip,int spli
 	return false;
 }
 
-static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_y, Epic12SplitReject *why=nullptr, bool *precise=nullptr)
+static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_y, Epic12SplitReject *why=nullptr, bool *precise=nullptr, Epic12Bands::Plan *bands=nullptr)
 {
 	auto reject=[&](Epic12SplitReject reason) {if (why) *why=reason; return false;};
 	if (precise) *precise=false;
@@ -1417,8 +1450,8 @@ static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_
 	// Fine Y bands and relative pixel cost, rather than raw area alone.
 	// Blend/tint is more costly than a plain copy; these weights guide
 	// host scheduling only. They never affect emulated delay accounting.
-	UINT32 work[512]={};
-	UINT64 total=0,pixels=0;
+	Epic12Bands::Costs costs;
+	if(bands)bands->count=0;
 	for (unsigned cmd=0;cmd<8192;cmd++) {
 		if (addr-start+2>UINT32(m_main_ramsize)) return reject(EPIC12_SPLIT_OTHER);
 		const UINT16 attr=addr==end ? 0 : READ_NEXT_WORD(&addr);
@@ -1427,9 +1460,16 @@ static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_
 		switch(attr&0xf000) {
 			case 0x0000:
 			case 0xf000: {
-				if (pixels<180000) return reject(EPIC12_SPLIT_SMALL);
+				if (costs.pixels<180000) return reject(EPIC12_SPLIT_SMALL);
+				UINT32 work[Epic12Bands::Bins];
+				if(!costs.Expand(work))return reject(EPIC12_SPLIT_OTHER);
+				const UINT64 total=costs.total;
 				const bool collision=reads.intersects(writes);
 				if (collision && !blitPreciseEnabled) return reject(EPIC12_SPLIT_DEPENDENCY);
+				if(bands && !collision && Epic12Bands::Choose(work,total,costs.pixels,blitBandCount,*bands)) {
+					split_y=bands->bound[1];
+					return true;
+				}
 				UINT64 upper=0;
 				// Try at most three near-balanced cuts, in increasing
 				// estimated imbalance order. A different cut can avoid
@@ -1469,16 +1509,7 @@ static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_
 				if (f.empty) break;
 				reads.add(f.rx0,f.rx1,f.ry0,f.ry1);
 				writes.add(f.x0,f.x1,f.y0,f.y1);
-				const int x0=f.x0,x1=f.x1,y0=f.y0,y1=f.y1;
-				const unsigned weight=f.weight;
-				for (int i=y0/8;i<=y1/8;i++) {
-					const UINT32 n=(x1-x0+1)*(MIN(y1,i*8+7)-MAX(y0,i*8)+1);
-					const UINT32 cost=n*weight;
-					if (work[i]>0xffffffffu-cost) return reject(EPIC12_SPLIT_OTHER);
-					work[i]+=cost;
-					total+=cost;
-					pixels+=n;
-				}
+				costs.Add(f.y0,f.y1,f.x1-f.x0+1,f.weight);
 				break;
 			}
 			case 0x2000:
@@ -1490,9 +1521,9 @@ static bool gfx_split_range(UINT32 addr, UINT32 end, rectangle clip, int &split_
 	return reject(EPIC12_SPLIT_OTHER);
 }
 
-static bool gfx_split_plan(int &split_y, Epic12SplitReject *why=nullptr, bool *precise=nullptr)
+static bool gfx_split_plan(int &split_y, Epic12SplitReject *why=nullptr, bool *precise=nullptr, Epic12Bands::Plan *bands=nullptr)
 {
-	return gfx_split_range(m_gfx_addr_shadowcopy & 0x1fffffff, ~UINT32(0), gfx_initial_clip(), split_y, why, precise);
+	return gfx_split_range(m_gfx_addr_shadowcopy & 0x1fffffff, ~UINT32(0), gfx_initial_clip(), split_y, why, precise,bands);
 }
 
 struct Epic12Segment {
@@ -1730,9 +1761,20 @@ static void gfx_tile_execute_lane(const Epic12TilePlan &plan,const Epic12TilePha
 	}
 }
 
+static void gfx_run_weighted_band(unsigned i,UINT64 *delay)
+{
+	*delay=0;
+	gfx_exec_band(blitBandPlan.bound[i],blitBandPlan.bound[i+1]-1,delay,true);
+}
+static void gfx_band2_cb(){gfx_run_weighted_band(2,&blitExtraDelay[0]);}
+static void gfx_band3_cb(){gfx_run_weighted_band(3,&blitExtraDelay[1]);}
 static void gfx_helper_cb()
 {
 	blitHelperDelay=0;
+	if(blitBandPlan.count>2){
+		gfx_run_weighted_band(1,&blitHelperDelay);
+		return;
+	}
 	if(blitHelperTiles){
 		gfx_tile_execute_lane(*blitHelperTiles,*blitHelperTilePhase,1,&blitHelperDelay);
 		return;
@@ -1833,7 +1875,7 @@ static bool gfx_exec_parallel()
 	Epic12SplitReject why=EPIC12_SPLIT_OTHER;
 	bool precise=false;
 	const UINT64 begin=blitProfile?BlitNow():0;
-	const bool split=gfx_split_plan(blitSplitY,&why,&precise);
+	const bool split=gfx_split_plan(blitSplitY,&why,&precise,&blitBandPlan);
 	if(blitProfile)blitPlanNs.fetch_add(BlitNow()-begin,std::memory_order_relaxed);
 	if(!split){
 		if(blitTilesEnabled && !triedTiles && (why==EPIC12_SPLIT_DEPENDENCY || why==EPIC12_SPLIT_BALANCE)
@@ -1847,6 +1889,23 @@ static bool gfx_exec_parallel()
 		return false;
 	}
 	blitTilePreferred=false;
+	if(blitBandPlan.count>2) {
+		// All dependencies were excluded before publishing the plan.
+		for(unsigned i=2;i<blitBandPlan.count;i++)blitExtra[i-2].notify();
+		blitHelper.notify();
+		UINT64 delay=0;
+		gfx_run_weighted_band(0,&delay);
+		blitHelper.notify_wait();
+		delay+=blitHelperDelay;
+		for(unsigned i=2;i<blitBandPlan.count;i++) {
+			blitExtra[i-2].notify_wait();
+			delay+=blitExtraDelay[i-2];
+		}
+		epic12_device_blit_delay+=delay;
+		if(blitProfile)(blitBandPlan.count==3?blitWeightedBand3:blitWeightedBand4).fetch_add(1,std::memory_order_relaxed);
+		blitBandPlan.count=0;
+		return true;
+	}
 	blitHelper.notify();
 	gfx_exec_band(0,blitSplitY-1,&epic12_device_blit_delay,true);
 	blitHelper.notify_wait();
