@@ -4404,6 +4404,7 @@ static UINT64 cv1kInterpLoopBlocks,cv1kInterpLoopLaps,cv1kInterpLoopOps,cv1kInte
 #if SH3_FLAT_DISPATCH
 #include "sh3_cv1k_opstat.inc"
 #include "sh3_cv1k_direct.inc"
+#include "sh3_cv1k_cached.inc"
 #include "sh3_cv1k_flow.inc"
 #include "sh3_cv1k_interp_loops.inc"
 #include "sh3_cv1k_data_loops.inc"
@@ -4617,6 +4618,11 @@ void Sh3Cv1kFrameFence(bool on){Cv1kC4FrameScope(on);}
 
 void Sh3Cv1kV2Report()
 {
+#if SH3_FLAT_DISPATCH
+	if(cv1kCachedFallbackEnabled)bprintf(PRINT_UI,_T("CV1K CACHED: probes %llu hits %llu built %llu ops %llu changed %llu\n"),
+		(unsigned long long)cv1kCachedProbes,(unsigned long long)cv1kCachedHits,
+		(unsigned long long)cv1kCachedBuilds,(unsigned long long)cv1kCachedOps,(unsigned long long)cv1kCachedChanges);
+#endif
 #if SH3_NATIVE_V2
 	if(!cv1kV2Enabled)return;
 	const auto &s=cv1kV2Stats;
@@ -4808,6 +4814,8 @@ void Sh3SetCv1kNative(INT32 enable)
 	cv1kDataFullEnabled=false;cv1kDataHeadPC=~UINT32(0);cv1kDataFullStats={};
 #if SH3_FLAT_DISPATCH
 	memset(cv1kDataPlans,0,sizeof(cv1kDataPlans));
+	cv1kCachedFallbackEnabled=false;
+	Cv1kCachedReset();
 #endif
 	cv1kPollStats={};memset(cv1kPollReject,0,sizeof(cv1kPollReject));
 	cv1kInterpLoopBlocks=cv1kInterpLoopLaps=cv1kInterpLoopOps=0;
@@ -4880,6 +4888,10 @@ void Sh3SetCv1kNative(INT32 enable)
 	const char *flow=getenv("FBNEO_CV1K_FLOW");
 	cv1kFlowEnabled=cv1kDirectMemEnabled && cv1kSlotDispatchEnabled &&
 		Cv1kPerformanceOption(flow);
+	cv1kCachedFallbackEnabled=cv1kFlowEnabled &&
+		Cv1kPerformanceOption(getenv("FBNEO_CV1K_CACHED_FALLBACK"),false);
+	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 upstream cached pure fallback: %s\n"),
+		cv1kCachedFallbackEnabled?_T("enabled (experimental)"):_T("disabled"));
 	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 branch/stack batching: %s\n"),
 		cv1kFlowEnabled?_T("enabled"):_T("disabled"));
 	cv1kPCRelEnabled=SH3_CV1K_PCREL && cv1kFlowEnabled &&
@@ -5257,6 +5269,18 @@ reload_fetch_no_v2:
 		if(ReuseCapable)fetchEpoch=sh3FetchMapEpoch;
 		window=(SH3_PAGE_SIZE-(address&SH3_PAGEM))/2;
 		if (remaining<window) window=remaining;
+		if(Flow && cv1kCachedFallbackEnabled && window>=4 && Cv1kCachedCandidate(pc,fetch)){
+			const unsigned n=Cv1kCachedTry(pc,fetch,window);
+			if(n){
+				fetch+=n;pure=INT32(n);window-=INT32(n);
+				if(!window){
+					remaining-=pure;pc+=pure*2;
+					m_pc=m_ppc=pc;m_sh4_icount=remaining;sh3_total_cycles+=pure;
+					if(remaining>0){pure=0;goto reload_fetch;}
+					goto done;
+				}
+			}
+		}
 	}
 batch_base:
 fast_next:

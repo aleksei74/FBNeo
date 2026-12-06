@@ -49,7 +49,9 @@ static INT32 nPrevBurnCPUSpeedAdjust;
 static UINT8 nPrevCPUTenth;
 static INT32 speedhack_burn; // 10ms @ cpu clock, calculated in DrvFrame
 // Host-time profiling, not an emulated clock adjustment.
-static bool cv1kProfile;
+static bool cv1kProfile,cv1kVerboseReport;
+static unsigned cv1kReportWindow;
+static UINT64 cv1kPreviousReportNs;
 static UINT64 cv1kFrameNs, cv1kCpuNs, cv1kAudioNs, cv1kWaitNs, cv1kDrawNs, cv1kPeakNs;
 static UINT64 cv1kPrevOps, cv1kPrevSpans, cv1kPrevBuilt;
 static UINT64 cv1kPrevMiss, cv1kPrevReject, cv1kPrevFull;
@@ -200,6 +202,10 @@ static void Cv1kProfileInit() {
 	const char *diag=getenv("FBNEO_CV1K_DIAG");
 	cv1kDiag=diag && !strcmp(diag,"1");
 	if(cv1kDiag)cv1kProfile=true;
+	const char *verbose=getenv("FBNEO_CV1K_VERBOSE_REPORT");
+	cv1kVerboseReport=cv1kDiag || (verbose && !strcmp(verbose,"1"));
+	cv1kReportWindow=0;cv1kPreviousReportNs=0;
+	if(cv1kProfile)bprintf(PRINT_UI,_T("CV1000 host report: detailed JIT every %u frames; summary every 120\n"),cv1kVerboseReport?120:600);
 	diagFrameNo=0;diagFrame={};Cv1kDiagResetWindow();
 	Cv1kCpu::Sh3Cv1kDmaPerfEnable(cv1kDiag);
 	if(cv1kDiag)bprintf(PRINT_UI,_T("CV1000 detailed host diagnostics: enabled (YMZ, DMA, worst CPU slice; timing overhead)\n"));
@@ -228,10 +234,18 @@ static void Cv1kProfileFrame(UINT64 start) {
 	if (ns > 25000000) cv1kLate25++;
 	if (ns > 33333333) cv1kLate33++;
 	if (++cv1kFrames < 120) return;
+	const UINT64 reportStart=Cv1kNow();
 	const double scale = 1.0 / (120 * 1000000.0);
 	UINT64 ops, spans, built;
 	Cv1kCpu::Sh3Cv1kNativeStats(&ops, &spans, &built);
-	Cv1kCpu::Sh3Cv1kV2Report();
+	// The full native report is cumulative, and its synchronous host
+	// log writes are outside the frame measurements. Preserve the
+	// 120-frame performance windows but reduce detailed log traffic.
+	const bool detailed=cv1kVerboseReport || cv1kReportWindow==0 || (cv1kReportWindow+1)%5==0;
+	++cv1kReportWindow;
+	if(detailed)Cv1kCpu::Sh3Cv1kV2Report();
+	bprintf(PRINT_UI,_T("CV1K REPORT: previous %.3f ms detailed %u window %u\n"),
+		cv1kPreviousReportNs/1000000.0,unsigned(detailed),cv1kReportWindow);
 	bprintf(PRINT_UI, _T("CV1K PERF: core avg %.3f ms peak %.3f ms late %u; CPU %.3f audio %.3f wait %.3f draw %.3f\n"),
 		cv1kFrameNs*scale, cv1kPeakNs/1000000.0, cv1kLate, cv1kCpuNs*scale,
 		cv1kAudioNs*scale, cv1kWaitNs*scale, cv1kDrawNs*scale);
@@ -333,6 +347,7 @@ static void Cv1kProfileFrame(UINT64 start) {
 	cv1kFrameNs = cv1kCpuNs = cv1kAudioNs = cv1kWaitNs = cv1kDrawNs = cv1kPeakNs = 0;
 	cv1kFrames = cv1kLate = 0;
 	Cv1kResetLatency();
+	cv1kPreviousReportNs=Cv1kNow()-reportStart;
 }
 
 
