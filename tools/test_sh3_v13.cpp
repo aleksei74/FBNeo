@@ -54,7 +54,7 @@ static void Step13(unsigned n){
 static void Warm13(const Loop13 &l){
 	Cv1kC4RefreshToken();
 	for(unsigned i=0;i<l.n;i++)Check(Cv1kC4Warm(*Cv1kC4Find(l.pc[i])),"warm loop member");
-	Check(Cv1kC4Warm(*Cv1kC4Find(l.exit)),"warm exit");
+	auto *exit=Cv1kC4Find(l.exit);Check(exit&&Cv1kC4Warm(*exit),"warm exit");
 }
 static V11State Seed13(UINT32 pc,unsigned n){
 	auto s=SeedV11(pc,n);s.core.regs[0]=17;
@@ -70,13 +70,14 @@ static unsigned Match13(const V11State &s,unsigned tag){
 	Check(!m_delay,"reference ends on exact boundary");
 	return got;
 }
-static Cv1kV13Probe &Install13(const Loop13 &l){
+static Cv1kV13Probe &Install13(const Loop13 &l,bool firstGuard=false){
 	Sh3Cv1kFrameFence(true);Warm13(l);
 	cv1kV13FrameNumber=15;Cv1kV13Frame();
 	Check(cv1kV13Count==1&&cv1kV13Probes[0].state==1,"bounded structural cycle probe");
 	auto &p=cv1kV13Probes[0];
 	Check(p.count==l.n,"all loop members discovered");
 	auto s=Seed13(l.pc[0],0);s.core.regs[0]=40000;s.core.budget=800000;
+	if(firstGuard)s.core.regs[9]=Mirror+0x20100;
 	Match13(s,130000);
 	Check(p.hits>=32768,"real closing-edge count reaches threshold");
 	cv1kV13FrameNumber=31;Cv1kV13Frame();
@@ -135,8 +136,64 @@ static void Policy13(){
 	Check(!Sh3V2::CompactEmitter::V13Op(0x6761,true),"memory delay slot excluded");
 	puts("V13 default-on, independent opt-out and callback/store exclusions PASS");
 }
-int main(){
+// Force a fault at the FIRST instruction of the second member after
+// the header changed R6. This specifically exercises the deferred PPC
+// restoration, not just a guard after an already executed prefix.
+static void FirstGuard14(){
+	LoopInit();
+	Loop13 l={};l.n=2;l.pc[0]=Base+0x100;l.pc[1]=Base+0x140;l.exit=Base+0x1c0;
+	auto *a=At13(l.pc[0]);
+	a[0]=0x6693;a[1]=0x7501;a[2]=Branch13(l.pc[0]+4,l.pc[1],true);a[3]=0x0009;
+	auto *z=At13(l.pc[1]);
+	z[0]=0x6761;z[1]=0x7801;z[2]=0x4010;
+	z[3]=Branch13(l.pc[1]+6,l.pc[0],false);z[4]=0x0009;z[5]=0x0022;
+	At13(l.exit)[0]=0x7503;At13(l.exit)[1]=0x7801;At13(l.exit)[2]=0x0022;
+	PromoteAt(l.pc[0]);PromoteAt(l.pc[1]);PromoteAt(l.exit);
+	auto &p=Install13(l,true);
+	Check(p.state==2,"first guard region published");
+	for(UINT32 address:{0xe0000000u,0x04000100u,Mirror+0x20101}){
+		auto seed=Seed13(l.pc[1],7);
+		seed.core.regs[6]=Mirror+0x20100;seed.core.regs[9]=address;
+		seed.core.budget=128;
+		const auto before=cv1kV2Stats.v13Guards;
+		Match13(seed,140000+address%101);
+		Check(cv1kV2Stats.v13Guards>before,"first-instruction guard in later member");
+	}
+	Sh3Cv1kFrameFence(false);
+	puts("V14 first-instruction P4/handler/alignment guard PPC restoration PASS");
+}
+static void CompactSize14(){
+	LoopInit();
+	for(unsigned n=2;n<=4;n++){
+		auto l=Program13(n,1);
+		Sh3V2::V13Member m[4]={};
+		for(unsigned i=0;i<n;i++){
+			const auto &d=*Cv1kC4Find(l.pc[i]);
+			m[i].ops=d.ops;m[i].stamp=&d.stamp;m[i].pc=d.pc;m[i].next=l.pc[(i+1)%n];
+			m[i].count=d.count;m[i].body=d.body;
+			for(unsigned j=0;j<d.body&&j+1<d.count;j++)
+				m[i].fastDT[j]=Sh3V2::IsDT(d.ops[j])&&d.ops[j+1]!=0x8bfd;
+		}
+		UINT32 oldWords[Sh3V2::CompactEmitter::ResidentMaxWords],newWords[Sh3V2::CompactEmitter::ResidentMaxWords];
+		Sh3V2::CompactEmitter oldEmit(oldWords),newEmit(newWords);
+		Sh3V2::V13Build a={},b={};
+		Check(oldEmit.BuildV13Loop(m,n,a,false)&&newEmit.BuildV13Loop(m,n,b,true),"both region emitters");
+		Check(a.lapCycles==b.lapCycles&&a.lapOps==b.lapOps&&a.bindings==b.bindings,"same region work");
+		printf("V14 %u members: %zu -> %zu code bytes; removed %u hot PPC instructions/lap\n",n,
+			size_t(oldEmit.End()-oldWords)*4,size_t(newEmit.End()-newWords)*4,2*(n-1));
+		LoopInit();
+	}
+}
+int main(int argc,char **argv){
 	setvbuf(stdout,NULL,_IOLBF,0);
+	if(argc>1 && !strcmp(argv[1],"v14")){
+		for(const char *mode:{"0","1"}){
+			setenv("FBNEO_CV1K_V14_COMPACT_REGION",mode,1);
+			LoopInit();Check(cv1kV14CompactRegion==(mode[0]=='1'),"V14 option policy");
+			Matrix13();FirstGuard14();
+		}
+		CompactSize14();return 0;
+	}
 	Policy13();Matrix13();
 	setenv("FBNEO_CV1K_V13_LOOP","0",1);
 	V11DefaultPolicy();SlotMatrix();StackMatrix();StackGuards();

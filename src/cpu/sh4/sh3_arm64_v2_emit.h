@@ -821,11 +821,11 @@ public:
 	// No guest write/callback can change a validated stamp within
 	// this invocation. A full lap needs one budget gate; exits
 	// commit exactly the executed prefix and the union of bindings.
-	bool BuildV13Loop(const V13Member *m,unsigned n,V13Build &out){
+	bool BuildV13Loop(const V13Member *m,unsigned n,V13Build &out,bool compactRegion=false){
 		if(n<2||n>4)return false;
 		unsigned mask=0,total=0,worst=0,lapOps=0,lapCost=0;
 		unsigned prefix[4][17]={},opBefore[4]={},costBefore[4]={};
-		bool hotTaken[4]={};uint32_t other[4]={};
+		bool hotTaken[4]={};uint32_t hotPpc[4]={};
 		for(unsigned k=0;k<n;k++){
 			const auto &b=m[k];
 			if(!b.stamp||b.pc&1||b.next!=m[(k+1)%n].pc||!V13Mask(b.ops,b.count,b.body,mask))return false;
@@ -840,7 +840,7 @@ public:
 			const unsigned fallCost=b.body+1+prefix[k][b.body];
 			hotTaken[k]=b.next==target;
 			if(!hotTaken[k]&&(!term||!Conditional(op)||b.next!=next))return false;
-			other[k]=hotTaken[k]?next:target;
+			hotPpc[k]=!term?b.next:(hotTaken[k]&&Delayed(op)?target:next);
 			opBefore[k]=lapOps;costBefore[k]=lapCost;
 			lapOps+=hotTaken[k]?b.count:b.body+1;
 			lapCost+=hotTaken[k]?takenCost:fallCost;
@@ -858,7 +858,15 @@ public:
 		auto flush=[&](){
 			// Even not-yet-written members have initialized bindings.
 			// On side/guard exits, writing these unchanged values is safe.
-			for(unsigned i=0;i<16;i++)if((used_&~ResidentHotMask)&(1u<<i))store(R(i),19,i*4);
+			const unsigned spill=used_&~ResidentHotMask;
+			for(unsigned i=0;i<16;i++)if(spill&(1u<<i)){
+				// STP Wt,Wt2,[x19,#i*4] for adjacent non-hot guest
+				// registers. Both values were loaded at region entry.
+				if(compactRegion && i+1<16 && (spill&(1u<<(i+1)))){
+					*p_++=0x29000000u|(i<<15)|(R(i+1)<<10)|(19<<5)|R(i);
+					++i;
+				}else store(R(i),19,i*4);
+			}
 		};
 		auto debit=[&](unsigned ops,unsigned cycles,unsigned blocks){
 			if(ops)*p_++=0x11000063u|(ops<<10);
@@ -901,7 +909,15 @@ public:
 		for(unsigned i=0,h=9;i<16;i++){
 			if(i<5)reg_[i]=23+i;
 			else if(i==15)reg_[i]=28;
-			else if(used_&(1u<<i)){reg_[i]=h++;LdrW(reg_[i],19,i*4);}
+			else if(used_&(1u<<i))reg_[i]=h++;
+		}
+		const unsigned spill=used_&~ResidentHotMask;
+		for(unsigned i=0;i<16;i++)if(spill&(1u<<i)){
+			if(compactRegion && i+1<16 && (spill&(1u<<(i+1)))){
+				// LDP Wt,Wt2,[x19,#i*4]
+				*p_++=0x29400000u|(i<<15)|(R(i+1)<<10)|(19<<5)|R(i);
+				++i;
+			}else LdrW(R(i),19,i*4);
 		}
 		uint32_t *loop=p_;
 		*p_++=0x710003bfu|(worst<<10);auto *budget=p_++;
@@ -911,7 +927,7 @@ public:
 			const auto &b=m[k];pc_=b.pc;firstFix[k]=fixCount_;
 			memcpy(g.fastDT,b.fastDT,sizeof(g.fastDT));
 			for(unsigned i=0;i<b.body;i++)if(!Emit(b.ops[i],i))return false;
-			if(b.body==b.count){Imm32(1,b.next);continue;}
+			if(b.body==b.count){if(!compactRegion || k+1==n)Imm32(1,hotPpc[k]);continue;}
 			const uint16_t op=b.ops[b.body];const uint32_t next=b.pc+2*(b.body+1),target=StaticTarget(op,next-2);
 			const unsigned takenCost=b.count+prefix[k][b.body]+ExtraCycles(op)+
 				(Delayed(op)?GlobalExtra(b.ops[b.body+1],true):0);
@@ -923,12 +939,17 @@ public:
 				if(hotTaken[k])sides[ns++]={branch,cond,k,b.body+1,fallCost,next,next,false};
 				else{
 					sides[ns++]={branch,cond^1u,k,b.count,takenCost,target,Delayed(op)?target:next,true};
-					Imm32(1,next);continue;
+					if(!compactRegion || k+1==n)Imm32(1,hotPpc[k]);
+					continue;
 				}
 			}
 			Imm32(16,target);store(16,21,0);
 			if(Delayed(op)&&!Emit(b.ops[b.body+1],b.body+1))return false;
-			Imm32(1,Delayed(op)?target:next);
+			// w1 is the resident PPC publication register. The read-only
+			// body never consumes it. Keep the closing member's PPC on
+			// the hot path (budget/next lap), reconstruct intermediate
+			// member boundaries only if a guard exits there.
+			if(!compactRegion || k+1==n)Imm32(1,hotPpc[k]);
 		}
 		firstFix[n]=fixCount_;
 		debit(lapOps,lapCost,n);
@@ -962,6 +983,7 @@ public:
 					store(16,22,308);
 					debit(opBefore[k]+d,costBefore[k]+d+prefix[k][d],k);
 					if(d)Imm32(1,b.pc+2*d);
+					else if(compactRegion && k)Imm32(1,hotPpc[k-1]);
 					flush();tally();increment(432);cold(b.pc+2*d,20+kind);
 				}
 				BC(f.at,stub[d][kind],f.cond);

@@ -4944,6 +4944,7 @@ void Sh3SetCv1kNative(INT32 enable)
 		_T("CV1000 SH3 V11: extended arithmetic slots %u direct stack restore runs %u\n"),
 		unsigned(cv1kV11Slots),unsigned(cv1kV11Stack));
 	if(cv1kV13Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 V13: bounded profiled read-only loop regions enabled\n"));
+	if(enable)bprintf(PRINT_UI,_T("CV1000 SH3 V14 compact loop regions: %s\n"),cv1kV14CompactRegion?_T("enabled"):_T("disabled"));
 
 	if(cv1kC48Enabled)bprintf(PRINT_UI,_T("CV1000 SH3 C4.8: CHCR0 %s, PJDR %s, inline idle %s\n"),
 		cv1kC48DMA?_T("enabled"):_T("disabled"),cv1kC48Port?_T("enabled"):_T("disabled"),cv1kC48InlineIdle?_T("enabled"):_T("disabled"));
