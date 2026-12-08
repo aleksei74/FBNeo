@@ -357,7 +357,7 @@ void Core::program_control_w(uint32_t offset, uint32_t data, uint32_t mem_mask)
 
 	//printf("%08x PRG CTRL\n",data);
 	// run DSP if EXF is on
-
+	
 }
 
 void Core::program_w(uint32_t data)

@@ -4622,3 +4622,4 @@ struct BurnDriver BurnDrvSfish2j = {
 	DrvInit, DrvExit, DrvFrame, DrvDraw, DrvScan, &DrvRecalc, 0x8000,
 	320, 224, 4, 3
 };
+

@@ -166,9 +166,7 @@ static INT32 Init()
 		}
 	}
 	Adsp2181Init();
-	auto* dsp = Adsp2100GetState();
-	dsp->io_read = ReadIo;
-	dsp->io_write = WriteIo;
+	Adsp2100SetIOHandlers(ReadIo, WriteIo);
 	Adsp2100MapMemory((UINT8*)Board.program, 0, 0x3fff, MAP_RAM);
 	Adsp2100MapDataHandler(0, 0, 0x3fff, MAP_RAM);
 	Adsp2100SetReadDataWordHandler(0, ReadData);
@@ -213,7 +211,7 @@ static void RunTo(INT32 cycles)
 			Board.regs[DmaExternal] = Board.dmaEndAddress & 0x3fff;
 			Board.regs[DmaControl] = (Board.regs[DmaControl] & 0xff) | ((Board.dmaEndAddress >> 6) & 0xff00);
 			if (Board.regs[DmaControl] & 8) Adsp2100Reset();
-			else Adsp2181BdmaComplete(Adsp2100GetState());
+			else Adsp2100SetIRQLine(ADSP2181_BDMA, CPU_IRQSTATUS_ACK);
 		}
 		if (Board.sportDue >= 0 && Board.sportDue <= now) TransferAudio();
 		if (now >= target) break;

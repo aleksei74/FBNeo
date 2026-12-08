@@ -17918,7 +17918,6 @@ static const struct GameConfig ConfigTable[] =
 	{ "sf2cejc"       , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
 	{ "sf2hfsce"      , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
 	{ "sf2mix"        , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
-	{ "sf2me"        , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
 	{ "sf2pp"         , CPS_B_11    , mapper_STF29 , 0, NULL                },
 	{ "sf2rb"         , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
 	{ "sf2rb2"        , CPS_B_21_DEF, mapper_S9263B, 0, NULL                },
@@ -31431,8 +31430,8 @@ struct BurnDriver BurnDrvCpsPunisherk = {
 
 struct BurnDriver BurnDrvCpsQadjrk = {
 	"qadjrk", "qad", NULL, NULL, "2026",
-	"Quiz & Dragons: Capcom Quiz Game (Japan Resale Ver. 940921)\0", NULL, "Capcom", "CPS1",
-	L"Quiz & Dragons: Capcom Quiz Game (Japan Resale Ver. 940921)\0\uD034\uC988 & \uB4DC\uB798\uACE4\uC2A4: \uCEA1\uCF64 \uD034\uC988 \uAC8C\uC784 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED \uB9AC\uC138\uC77C Ver. 940921)\0", NULL, NULL, NULL,
+	"Quiz & Dragons: Capcom Quiz Game (Korean Translation Resale Ver. 940921)\0", NULL, "Capcom", "CPS1",
+	L"Quiz & Dragons: Capcom Quiz Game (Korean Translation Resale Ver. 940921)\0\uD034\uC988 & \uB4DC\uB798\uACE4\uC2A4: \uCEA1\uCF64 \uD034\uC988 \uAC8C\uC784 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED \uB9AC\uC138\uC77C Ver. 940921)\0", NULL, NULL, NULL,
 	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_CAPCOM_CPS1, GBF_QUIZ, 0,
 	NULL, QadjrkRomInfo, QadjrkRomName, NULL, NULL, NULL, NULL, QadInputInfo, QadjrDIPInfo,
 	QadInit, DrvExit, Cps1Frame, CpsRedraw, CpsAreaScan,

@@ -19556,7 +19556,6 @@ DRV		BurnDrvmd_phelios;
 DRV		BurnDrvmd_phelioss;
 DRV		BurnDrvmd_pheliosj;
 DRV		BurnDrvPheliosj;
-DRV		BurnDrvPheliosk;
 DRV		BurnDrvmd_pheliosu;
 DRV		BurnDrvPhelios;
 DRV		BurnDrvgba_philfutr;
@@ -51181,7 +51180,6 @@ static struct BurnDriver* pDriver[] = {
 	&BurnDrvmd_phelioss,		// Phelios (Hack, Spanish)
 	&BurnDrvmd_pheliosj,		// Phelios (Japan)
 	&BurnDrvPheliosj,			// Phelios (Japan)
-	&BurnDrvPheliosk,			// Phelios (Korean Translation)
 	&BurnDrvmd_pheliosu,		// Phelios (USA)
 	&BurnDrvPhelios,			// Phelios
 	&BurnDrvgba_philfutr,		// Phil of the Future (USA)
@@ -52470,7 +52468,7 @@ static struct BurnDriver* pDriver[] = {
 	&BurnDrvsnes_Quinty,		// Quinty (Prototype)
 	&BurnSpecQuiviria,			// Quivira (128K) (HB)
 	&BurnDrvCpsQadjr,			// Quiz & Dragons: Capcom Quiz Game (Japan Resale Ver. 940921)
-	&BurnDrvCpsQadjrk,			// Quiz & Dragons: Capcom Quiz Game (Japan Resale Ver. 940921)
+	&BurnDrvCpsQadjrk,			// Quiz & Dragons: Capcom Quiz Game (Korean Translation Resale Ver. 940921)
 	&BurnDrvCpsQad,				// Quiz & Dragons: Capcom Quiz Game (USA 920701)
 	&BurnDrvInufuku,			// Quiz & Variety Sukusuku Inufuku (Japan)
 	&BurnDrvQuiz365t,			// Quiz 365 (Hong Kong & Taiwan)
@@ -82694,7 +82692,6 @@ static game_sourcefile_entry sourcefile_table[] = {
 	{ "md_phelioss", "megadrive/d_megadrive.cpp"},
 	{ "md_pheliosj", "megadrive/d_megadrive.cpp"},
 	{ "pheliosj", "pst90s/d_namcos2.cpp"},
-	{ "pheliosk", "pst90s/d_namcos2.cpp"},
 	{ "md_pheliosu", "megadrive/d_megadrive.cpp"},
 	{ "phelios", "pst90s/d_namcos2.cpp"},
 	{ "gba_philfutr", "gba/d_gba.cpp"},

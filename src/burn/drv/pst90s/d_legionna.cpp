@@ -9,7 +9,6 @@
 
 
 static bool legion_frame_active;
-extern int FBA_LuaRunning();
 
 struct LegionSoundCommand {
     enum Kind { Timer, Irq, Finish } kind;
@@ -1981,7 +1980,6 @@ static INT32 DrvFrame()
 		DrvDoReset();
 	}
 
-    if (FBA_LuaRunning()) ;
     legion_frame_active = false;
 
 	ZetNewFrame();

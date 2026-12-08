@@ -293,7 +293,6 @@ int ScrnSize();
 void ScrnSetArtworkTarget();
 int ScrnTitle();
 void SetPauseMode(bool bPause);
-void Ptblank2UpdateMouseClip(bool enable);
 int ActivateChat();
 void DeActivateChat();
 int BurnerLoadDriver(TCHAR *pszDriverName);
@@ -305,7 +304,6 @@ void ScrnInitLua();
 void ScrnExitLua();
 char* DecorateKailleraGameName(UINT32 nBurnDrv);
 INT32 CreateAllDatfilesWindows(bool bSilent = false, const TCHAR* pszSpecDir = NULL);
-INT32 CreateDefaultDatfilesWindows(bool bSilent = false, const TCHAR* pszSpecDir = NULL);
 INT32 RomDataLoadDriver(const TCHAR* pszSelDat);
 INT32 BurnerQuickLoad(const INT32 nMode, const TCHAR* pszSelect);
 

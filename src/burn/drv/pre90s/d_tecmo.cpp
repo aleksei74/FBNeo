@@ -1974,9 +1974,9 @@ static struct BurnRomInfo rygarkRomDesc[] = {
 	{ "vid_6l.bin",    0x08000, 0x3cea7eaa, 5 | BRF_GRA },           // 12
 
 	{ "vid_6f.bin",    0x08000, 0x9840edd8, 6 | BRF_GRA },           // 13 - Background Tiles
-	{ "vid_6e.bin",    0x08000, 0xff65e074, 6 | BRF_GRA },           // 14
-	{ "vid_6c.bin",    0x08000, 0x89868c85, 6 | BRF_GRA },           // 15
-	{ "vidk_6b.bin",   0x08000, 0x9f1ebb67, 6 | BRF_GRA },           // 16
+	{ "vid_6e.bin",    0x08000, 0xff65e074, 6 | BRF_GRA },           // 14 
+	{ "vid_6c.bin",    0x08000, 0x89868c85, 6 | BRF_GRA },           // 15 
+	{ "vidk_6b.bin",   0x08000, 0x9f1ebb67, 6 | BRF_GRA },           // 16 
 
 	{ "cpu_1f.bin",    0x04000, 0x3cc98c5a, 7 | BRF_SND },           // 17 - Samples
 };

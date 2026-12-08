@@ -4690,20 +4690,20 @@ static const Namcos12RomLoad sws2001Loads[] = {
 };
 
 static const Namcos12Board Namcos12Boards[] = {
-	{ "ghlpanic", ghlpanicLoads, sizeof(ghlpanicLoads) / sizeof(ghlpanicLoads[0]), 0x800000, 0x400000, S12_GUN, false, true },
-	{ "ohbakyuun", ohbakyuunLoads, sizeof(ohbakyuunLoads) / sizeof(ohbakyuunLoads[0]), 0x800000, 0x400000, S12_GUN, false, true },
-	{ "pacapp2", pacapp2Loads, sizeof(pacapp2Loads) / sizeof(pacapp2Loads[0]), 0x1800000, 0x400000, S12_RHYTHM, false, true },
-	{ "ujlnow", ujlnowLoads, sizeof(ujlnowLoads) / sizeof(ujlnowLoads[0]), 0x2000000, 0x400000, S12_CDXA, true, true },
-	{ "kaiunqz", kaiunqzLoads, sizeof(kaiunqzLoads) / sizeof(kaiunqzLoads[0]), 0x3000000, 0x400000, S12_QUIZ, true, false },
-	{ "pacappsp", pacappspLoads, sizeof(pacappspLoads) / sizeof(pacappspLoads[0]), 0x1800000, 0x400000, S12_RHYTHM, false, true },
-	{ "aquarush", aquarushLoads, sizeof(aquarushLoads) / sizeof(aquarushLoads[0]), 0x1000000, 0x400000, S12_STANDARD, false, false },
-	{ "golgo13", golgo13Loads, sizeof(golgo13Loads) / sizeof(golgo13Loads[0]), 0x3c00000, 0x400000, S12_SNIPER, true, true },
-	{ "sws2000", sws2000Loads, sizeof(sws2000Loads) / sizeof(sws2000Loads[0]), 0x2000000, 0x400000, S12_STANDARD, false, true },
-	{ "truckk", truckkLoads, sizeof(truckkLoads) / sizeof(truckkLoads[0]), 0x3400000, 0x400000, S12_CDXA, true, true },
-	{ "kartduel", kartduelLoads, sizeof(kartduelLoads) / sizeof(kartduelLoads[0]), 0x1000000, 0x400000, S12_KART, false, true },
-	{ "kartduelja", kartdueljaLoads, sizeof(kartdueljaLoads) / sizeof(kartdueljaLoads[0]), 0x1000000, 0x400000, S12_KART, false, true },
-	{ "g13knd", g13kndLoads, sizeof(g13kndLoads) / sizeof(g13kndLoads[0]), 0x3c00000, 0x400000, S12_SNIPER, true, true },
-	{ "sws2001", sws2001Loads, sizeof(sws2001Loads) / sizeof(sws2001Loads[0]), 0x4000000, 0x1000000, S12_STANDARD, true, true },
+	{ "ghlpanic",   ghlpanicLoads,   sizeof(ghlpanicLoads) / sizeof(ghlpanicLoads[0]),     0x0800000, 0x0400000, S12_GUN,      false, true  },
+	{ "ohbakyuun",  ohbakyuunLoads,  sizeof(ohbakyuunLoads) / sizeof(ohbakyuunLoads[0]),   0x0800000, 0x0400000, S12_GUN,      false, true  },
+	{ "pacapp2",    pacapp2Loads,    sizeof(pacapp2Loads) / sizeof(pacapp2Loads[0]),       0x1800000, 0x0400000, S12_RHYTHM,   false, true  },
+	{ "ujlnow",     ujlnowLoads,     sizeof(ujlnowLoads) / sizeof(ujlnowLoads[0]),         0x2000000, 0x0400000, S12_CDXA,     true,  true  },
+	{ "kaiunqz",    kaiunqzLoads,    sizeof(kaiunqzLoads) / sizeof(kaiunqzLoads[0]),       0x3000000, 0x0400000, S12_QUIZ,     true,  false },
+	{ "pacappsp",   pacappspLoads,   sizeof(pacappspLoads) / sizeof(pacappspLoads[0]),     0x1800000, 0x0400000, S12_RHYTHM,   false, true  },
+	{ "aquarush",   aquarushLoads,   sizeof(aquarushLoads) / sizeof(aquarushLoads[0]),     0x1000000, 0x0400000, S12_STANDARD, false, false },
+	{ "golgo13",    golgo13Loads,    sizeof(golgo13Loads) / sizeof(golgo13Loads[0]),       0x3c00000, 0x0400000, S12_SNIPER,   true,  true  },
+	{ "sws2000",    sws2000Loads,    sizeof(sws2000Loads) / sizeof(sws2000Loads[0]),       0x2000000, 0x0400000, S12_STANDARD, false, true  },
+	{ "truckk",     truckkLoads,     sizeof(truckkLoads) / sizeof(truckkLoads[0]),         0x3400000, 0x0400000, S12_CDXA,     true,  true  },
+	{ "kartduel",   kartduelLoads,   sizeof(kartduelLoads) / sizeof(kartduelLoads[0]),     0x1000000, 0x0400000, S12_KART,     false, true  },
+	{ "kartduelja", kartdueljaLoads, sizeof(kartdueljaLoads) / sizeof(kartdueljaLoads[0]), 0x1000000, 0x0400000, S12_KART,     false, true  },
+	{ "g13knd",     g13kndLoads,     sizeof(g13kndLoads) / sizeof(g13kndLoads[0]),         0x3c00000, 0x0400000, S12_SNIPER,   true,  true  },
+	{ "sws2001",    sws2001Loads,    sizeof(sws2001Loads) / sizeof(sws2001Loads[0]),       0x4000000, 0x1000000, S12_STANDARD, true,  true  },
 };
 
 static INT32 Namcos12LoadBoardRoms()
@@ -8976,7 +8976,28 @@ struct BurnDriver BurnDrvSws2001 = {
 	640, 240, 4, 3
 };
 
-// DsNo Korean translation
+#define TEKTAGT_DATA_ROMS \
+	{ "teg1_rom0e.ic9",  0x800000, 0xc962a373, 2 | BRF_PRG | BRF_ESS }, \
+	{ "teg1_rom0o.ic13", 0x800000, 0xbadb7dcf, 2 | BRF_PRG | BRF_ESS }, \
+	{ "teg1_rom1e.ic10", 0x800000, 0xb3d56124, 2 | BRF_PRG | BRF_ESS }, \
+	{ "teg1_rom1o.ic14", 0x800000, 0x2434ceb6, 2 | BRF_PRG | BRF_ESS }, \
+	{ "teg1_rom2e.ic11", 0x800000, 0x6e5c3428, 2 | BRF_PRG | BRF_ESS }, \
+	{ "teg1_rom2o.ic15", 0x800000, 0x21ce9dfa, 2 | BRF_PRG | BRF_ESS }, \
+	{ "flel.ic4",        0x200000, 0x88b3823c, 2 | BRF_PRG | BRF_ESS }, \
+	{ "fleu.ic5",        0x200000, 0x36df0867, 2 | BRF_PRG | BRF_ESS }, \
+	{ "flol.ic6",        0x200000, 0x03a76765, 2 | BRF_PRG | BRF_ESS }, \
+	{ "flou.ic7",        0x200000, 0x6d6947d1, 2 | BRF_PRG | BRF_ESS }
+
+#define TEKTAGT_SOUND_ROMS \
+	{ "teg1.11s",       0x080000, 0x67d0c469, 3 | BRF_PRG | BRF_ESS }, \
+\
+	{ "teg1_wave0.ic1", 0x800000, 0x4bd99104, 4 | BRF_SND }, \
+	{ "teg1_wave1.ic12",0x800000, 0xdbc74fff, 4 | BRF_SND }
+
+//========================
+// Add Korean Translation
+//========================
+
 static struct BurnRomInfo tektagtkRomDesc[] = {
 	{ "teg2verc1k.2e",    0x200000, 0x5f1b3273, 1 | BRF_PRG | BRF_ESS },
 	{ "teg2verc1k.2j",    0x200000, 0x70da90c0, 1 | BRF_PRG | BRF_ESS },

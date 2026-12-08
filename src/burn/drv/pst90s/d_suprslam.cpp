@@ -59,7 +59,6 @@ static UINT8 vs9209_dir[8];
 
 static bool suprslam_frame_active;
 static INT32 suprslam_sample_irq = -1;
-extern int FBA_LuaRunning();
 
 static void SuprslamFlushSampleIrq()
 {
@@ -105,8 +104,6 @@ static INT32 SuprslamSoundFlag()
 }
 static void SuprslamBeginFrame()
 {
-	if (FBA_LuaRunning())
-		;
 	suprslam_frame_active = false;
 	ZetNewFrame();
 	ZetOpen(0);

@@ -32088,18 +32088,18 @@ struct BurnDriver BurnDrvFatfury3k = {
 // Aggressors of Dark Kombat / Tsuukai GANGAN Koushinkyoku (Korean Translation)
 
 static struct BurnRomInfo aodkrRomDesc[] = {
-	{ "074-p1k.p1",   0x200000, 0xbd565ead, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ TC5316200
+	{ "074-p1k.p1",   0x200000, 0x8489a835, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ TC5316200
 
-	{ "074-s1k.s1",   0x020000, 0x4197d284, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
+	{ "074-s1k.s1",   0x020000, 0x06310127, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
 
-	{ "074-c1k.c1",   0x200000, 0xc91a33b1, 3 | BRF_GRA },           //  2 Sprite data		/ TC5316200
-	{ "074-c2k.c2",   0x200000, 0x8e3a785b, 3 | BRF_GRA },           //  3 					/ TC5316200
+	{ "074-c1k.c1",   0x200000, 0x3665ce46, 3 | BRF_GRA },           //  2 Sprite data		/ TC5316200
+	{ "074-c2k.c2",   0x200000, 0x3ca224d0, 3 | BRF_GRA },           //  3 					/ TC5316200
 	{ "074-c3.c3",    0x200000, 0x7fff4d41, 3 | BRF_GRA },           //  4 					/ TC5316200
 	{ "074-c4.c4",    0x200000, 0x48db3e0a, 3 | BRF_GRA },           //  5 					/ TC5316200
 	{ "074-c5.c5",    0x200000, 0xc74c5e51, 3 | BRF_GRA },           //  6 					/ TC5316200
 	{ "074-c6.c6",    0x200000, 0x73e8e7e0, 3 | BRF_GRA },           //  7 					/ TC5316200
-	{ "074-c7k.c7",   0x200000, 0xac7daa01, 3 | BRF_GRA },           //  8 					/ TC5316200
-	{ "074-c8k.c8",   0x200000, 0x14e7ad71, 3 | BRF_GRA },           //  9 					/ TC5316200
+	{ "074-c7k.c7",   0x200000, 0x1b78f611, 3 | BRF_GRA },           //  8 					/ TC5316200
+	{ "074-c8k.c8",   0x200000, 0xf2bac2fd, 3 | BRF_GRA },           //  9 					/ TC5316200
 
 	{ "074-m1.m1",    0x020000, 0x5a52a9d1, 4 | BRF_ESS | BRF_PRG }, // 10 Z80 code			/ TC531001
 
