@@ -8975,3 +8975,39 @@ struct BurnDriver BurnDrvSws2001 = {
 	Namcos12ExtendedInit, DrvExit, DrvFrame, DrvDraw, DrvScan, NULL, 0x8000,
 	640, 240, 4, 3
 };
+
+// DsNo Korean translation
+static struct BurnRomInfo tektagtkRomDesc[] = {
+	{ "teg2verc1k.2e",    0x200000, 0x5f1b3273, 1 | BRF_PRG | BRF_ESS },
+	{ "teg2verc1k.2j",    0x200000, 0x70da90c0, 1 | BRF_PRG | BRF_ESS },
+
+	{ "teg1_rom0ek.ic9",  0x800000, 0xf736814c, 2 | BRF_PRG | BRF_ESS },
+	{ "teg1_rom0ok.ic13", 0x800000, 0xd878deb5, 2 | BRF_PRG | BRF_ESS },
+	{ "teg1_rom1ek.ic10", 0x800000, 0xf2eb86be, 2 | BRF_PRG | BRF_ESS },
+	{ "teg1_rom1ok.ic14", 0x800000, 0xf5ff45cb, 2 | BRF_PRG | BRF_ESS },
+	{ "teg1_rom2ek.ic11", 0x800000, 0x41c2e8e3, 2 | BRF_PRG | BRF_ESS },
+	{ "teg1_rom2ok.ic15", 0x800000, 0xfe988f21, 2 | BRF_PRG | BRF_ESS },
+	{ "flel.ic4",         0x200000, 0x88b3823c, 2 | BRF_PRG | BRF_ESS },
+	{ "fleu.ic5",         0x200000, 0x36df0867, 2 | BRF_PRG | BRF_ESS },
+	{ "flol.ic6",         0x200000, 0x03a76765, 2 | BRF_PRG | BRF_ESS },
+	{ "flou.ic7",         0x200000, 0x6d6947d1, 2 | BRF_PRG | BRF_ESS },
+
+	{ "teg1.11s",         0x080000, 0x67d0c469, 3 | BRF_PRG | BRF_ESS },
+
+	{ "teg1_wave0.ic1",   0x800000, 0x4bd99104, 4 | BRF_SND },
+	{ "teg1_wave1.ic12",  0x800000, 0xdbc74fff, 4 | BRF_SND },
+};
+
+STD_ROM_PICK(tektagtk)
+
+STD_ROM_FN(tektagtk)
+
+struct BurnDriver BurnDrvTektagtk = {
+	"tektagtk", "tektagt", NULL, NULL, "2026",
+	"Tekken Tag Tournament (Korean Translation, TEG2/VER.C1, set 1)\0", NULL, "Namco", "Namco System 12",
+	L"Tekken Tag Tournament (Korean Translation, TEG2/VER.C1, set 1)\0\uCCA0\uAD8C \uD0DC\uADF8 \uD1A0\uB108\uBA3C\uD2B8 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED, TEG2/VER.C1, \uC138\uD2B8 1)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_MISC_POST90S, GBF_VSFIGHT, 0,
+	NULL, tektagtkRomInfo, tektagtkRomName, NULL, NULL, NULL, NULL, TektagtInputInfo, TektagtDIPInfo,
+	TektagtInit, DrvExit, DrvFrame, DrvDraw, DrvScan, NULL, 0x8000,
+	512, 240, 4, 3
+};
