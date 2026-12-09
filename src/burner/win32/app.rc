@@ -1612,57 +1612,30 @@ BEGIN
         MENUITEM SEPARATOR
 		POPUP    "Generate dat file"
         BEGIN
-	        POPUP "Generate dat (Arcade Games)..."
-	        BEGIN
-	        MENUITEM "Generate dat (Arcade only)...",			MENU_CLRMAME_PRO_XML
-	            MENUITEM SEPARATOR
-	            MENUITEM "Generate dat (Capcom Misc only)...",		MENU_CLRMAME_PRO_XML_CAPCOM_ONLY
-	            MENUITEM "Generate dat (CPS-1 only)...",			MENU_CLRMAME_PRO_XML_CPS1_ONLY
-	            MENUITEM "Generate dat (CPS-2 only)...",			MENU_CLRMAME_PRO_XML_CPS2_ONLY
-	            MENUITEM "Generate dat (CPS-3 only)...",			MENU_CLRMAME_PRO_XML_CPS3_ONLY
-	            MENUITEM "Generate dat (Cave only)...",				MENU_CLRMAME_PRO_XML_CAVE_ONLY
-	            MENUITEM "Generate dat (Data East only)...",			MENU_CLRMAME_PRO_XML_DATAEAST_ONLY
-	            MENUITEM "Generate dat (Galaxian only)...",			MENU_CLRMAME_PRO_XML_GALAXIAN_ONLY
-	            MENUITEM "Generate dat (Irem only)...",				MENU_CLRMAME_PRO_XML_IREM_ONLY
-	            MENUITEM "Generate dat (Kaneko only)...",			MENU_CLRMAME_PRO_XML_KANEKO_ONLY
-	            MENUITEM "Generate dat (Konami only)...",			MENU_CLRMAME_PRO_XML_KONAMI_ONLY
-	            MENUITEM "Generate dat (Midway only)...",			MENU_CLRMAME_PRO_XML_MIDWAY_ONLY
-	            MENUITEM "Generate dat (Neo Geo only)...",			MENU_CLRMAME_PRO_XML_NEOGEO_ONLY		    
-	            MENUITEM "Generate dat (Pacman only)...",			MENU_CLRMAME_PRO_XML_PACMAN_ONLY
-	            MENUITEM "Generate dat (PGM only)...",				MENU_CLRMAME_PRO_XML_PGM_ONLY
-	            MENUITEM "Generate dat (Psikyo only)...",			MENU_CLRMAME_PRO_XML_PSIKYO_ONLY
-	            MENUITEM "Generate dat (Sega only)...",				MENU_CLRMAME_PRO_XML_SEGA_ONLY
-	            MENUITEM "Generate dat (Seta only)...",				MENU_CLRMAME_PRO_XML_SETA_ONLY
-	            MENUITEM "Generate dat (Taito only)...",			MENU_CLRMAME_PRO_XML_TAITO_ONLY
-	            MENUITEM "Generate dat (Technos only)...",			MENU_CLRMAME_PRO_XML_TECHNOS_ONLY
-	            MENUITEM "Generate dat (Toaplan only)...",			MENU_CLRMAME_PRO_XML_TOAPLAN_ONLY
-	            MENUITEM "Generate dat (Pre90s only)...",			MENU_CLRMAME_PRO_XML_PRE90S_ONLY
-	            MENUITEM "Generate dat (Post90s only)...",			MENU_CLRMAME_PRO_XML_POST90S_ONLY
-            END
+            MENUITEM "Generate dat (Arcade Only)...",                     MENU_CLRMAME_PRO_XML
+            MENUITEM "Generate dat (Atari 2600 Games Only)...",           MENU_CLRMAME_PRO_XML_ATARI2600_ONLY
+            MENUITEM "Generate dat (Bally Astrocade Games Only)...",      MENU_CLRMAME_PRO_XML_ASTROHOME_ONLY
+            MENUITEM "Generate dat (Coleco ColecoVision Only)...",        MENU_CLRMAME_PRO_XML_COLECO_ONLY
+            MENUITEM "Generate dat (Fairchild Channel F Games Only)...",  MENU_CLRMAME_PRO_XML_CHANNELF_ONLY
+            MENUITEM "Generate dat (MSX 1 Games Only)...",                MENU_CLRMAME_PRO_XML_MSX_ONLY
+            MENUITEM "Generate dat (NEC PC-Engine Only)...",              MENU_CLRMAME_PRO_XML_PCE_ONLY
+            MENUITEM "Generate dat (NEC SuprGrafx Only)...",              MENU_CLRMAME_PRO_XML_SGX_ONLY
+            MENUITEM "Generate dat (NEC TurboGrafx16 Only)...",           MENU_CLRMAME_PRO_XML_TG16_ONLY
+            MENUITEM "Generate dat (Nintendo FDS Games Only)...",         MENU_CLRMAME_PRO_XML_FDS_ONLY
+            MENUITEM "Generate dat (Nintendo GBA Games Only)...",         MENU_CLRMAME_PRO_XML_GBA_ONLY
+            MENUITEM "Generate dat (Nintendo NES Games Only)...",         MENU_CLRMAME_PRO_XML_NES_ONLY
+            MENUITEM "Generate dat (Nintendo SNES Games Only)...",        MENU_CLRMAME_PRO_XML_SNES_ONLY
+            MENUITEM "Generate dat (Sega 32X Games Only)...",             MENU_CLRMAME_PRO_XML_32X_ONLY
+            MENUITEM "Generate dat (Sega Game Gear Only)...",             MENU_CLRMAME_PRO_XML_GG_ONLY
+            MENUITEM "Generate dat (Sega Master System Only)...",         MENU_CLRMAME_PRO_XML_SMS_ONLY
+            MENUITEM "Generate dat (Sega Megadrive Only)...",             MENU_CLRMAME_PRO_XML_MD_ONLY
+            MENUITEM "Generate dat (Sega SG-1000 Only)...",               MENU_CLRMAME_PRO_XML_SG1000_ONLY
+            MENUITEM "Generate dat (Sinclair ZX Spectrum Games Only)...", MENU_CLRMAME_PRO_XML_SPECTRUM_ONLY
+            MENUITEM "Generate dat (SNK Neo Geo Only)...",                MENU_CLRMAME_PRO_XML_NEOGEO_ONLY
+            MENUITEM "Generate dat (SNK Neo Geo Pocket Games Only)...",   MENU_CLRMAME_PRO_XML_NGP_ONLY
             MENUITEM SEPARATOR
-	        MENUITEM "Generate dat (Megadrive only)...",		MENU_CLRMAME_PRO_XML_MD_ONLY
-			MENUITEM "Generate dat (PC-Engine only)...",		MENU_CLRMAME_PRO_XML_PCE_ONLY
-			MENUITEM "Generate dat (TurboGrafx16 only)...",		MENU_CLRMAME_PRO_XML_TG16_ONLY
-			MENUITEM "Generate dat (SuprGrafx only)...",		MENU_CLRMAME_PRO_XML_SGX_ONLY
-			MENUITEM "Generate dat (Sega SG-1000 only)...",		MENU_CLRMAME_PRO_XML_SG1000_ONLY
-			MENUITEM "Generate dat (ColecoVision only)...",		MENU_CLRMAME_PRO_XML_COLECO_ONLY
-			MENUITEM "Generate dat (Master System only)...",	MENU_CLRMAME_PRO_XML_SMS_ONLY
-			MENUITEM "Generate dat (Game Gear only)...",		MENU_CLRMAME_PRO_XML_GG_ONLY
-			MENUITEM "Generate dat (MSX 1 Games only)...",		MENU_CLRMAME_PRO_XML_MSX_ONLY
-			MENUITEM "Generate dat (ZX Spectrum Games only)...",MENU_CLRMAME_PRO_XML_SPECTRUM_ONLY
-			MENUITEM "Generate dat (NES Games only)...",		MENU_CLRMAME_PRO_XML_NES_ONLY
-			MENUITEM "Generate dat (FDS Games only)...",		MENU_CLRMAME_PRO_XML_FDS_ONLY
-			MENUITEM "Generate dat (SNES Games only)...",		MENU_CLRMAME_PRO_XML_SNES_ONLY
-			MENUITEM "Generate dat (GBA Games Only)...",		MENU_CLRMAME_PRO_XML_GBA_ONLY
-			MENUITEM "Generate dat (Neo Geo Pocket Games only)...",	MENU_CLRMAME_PRO_XML_NGP_ONLY
-			MENUITEM "Generate dat (Fairchild Channel F Games only)...",	MENU_CLRMAME_PRO_XML_CHANNELF_ONLY
-			MENUITEM "Generate dat (Bally Astrocade Games Only)...",	MENU_CLRMAME_PRO_XML_ASTROHOME_ONLY
-			MENUITEM "Generate dat (Atari 2600 Games Only)...",	MENU_CLRMAME_PRO_XML_ATARI2600_ONLY
-			MENUITEM "Generate dat (Sega 32X Games Only)...",	MENU_CLRMAME_PRO_XML_32X_ONLY
-			MENUITEM SEPARATOR
-			MENUITEM "Generate default dats...",				MENU_CLRMAME_PRO_DEFAULT_DATS
-			MENUITEM "Generate all dats...",					MENU_CLRMAME_PRO_ALL_DATS
-	END
+            MENUITEM "Generate all dats...",                              MENU_CLRMAME_PRO_ALL_DATS
+        END
         MENUITEM SEPARATOR
         MENUITEM "Configure ROM paths...",						MENU_ROMDIRS
         MENUITEM "Configure support file paths...",				MENU_SUPPORTDIRS

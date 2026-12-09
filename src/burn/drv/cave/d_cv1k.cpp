@@ -3,6 +3,7 @@
 
 #include "tiles_generic.h"
 #include "sh4_intf.h"
+#include "cv1k_cpu.h"
 #include "sh3comn.h"
 #include "epic12.h"
 #include "serflash.h"
@@ -94,14 +95,14 @@ static void Cv1kDiagBegin()
 	diagFrame={};
 	diagFrame.frame=++diagFrameNo;
 	ymz770_perf_reset();
-	Sh3Cv1kDmaPerfReset();
+	Cv1kCpu::Sh3Cv1kDmaPerfReset();
 	epic12_get_perf_stats(&diagBlitStart);
 }
 static void Cv1kDiagCpuEnd(UINT64 elapsed)
 {
 	diagFrame.cpu=elapsed;
 	ymz770_perf_get(&diagFrame.cpuSound);
-	Sh3Cv1kDmaPerfGet(&diagFrame.dma);
+	Cv1kCpu::Sh3Cv1kDmaPerfGet(&diagFrame.dma);
 	Epic12PerfStats blit;
 	epic12_get_perf_stats(&blit);
 	diagFrame.blitWait=blit.submitWaitNs-diagBlitStart.submitWaitNs;
@@ -200,7 +201,7 @@ static void Cv1kProfileInit() {
 	cv1kDiag=diag && !strcmp(diag,"1");
 	if(cv1kDiag)cv1kProfile=true;
 	diagFrameNo=0;diagFrame={};Cv1kDiagResetWindow();
-	Sh3Cv1kDmaPerfEnable(cv1kDiag);
+	Cv1kCpu::Sh3Cv1kDmaPerfEnable(cv1kDiag);
 	if(cv1kDiag)bprintf(PRINT_UI,_T("CV1000 detailed host diagnostics: enabled (YMZ, DMA, worst CPU slice; timing overhead)\n"));
 	cv1kFrameNs = cv1kCpuNs = cv1kAudioNs = cv1kWaitNs = cv1kDrawNs = cv1kPeakNs = 0;
 	cv1kPrevOps = cv1kPrevSpans = cv1kPrevBuilt = 0;
@@ -229,8 +230,8 @@ static void Cv1kProfileFrame(UINT64 start) {
 	if (++cv1kFrames < 120) return;
 	const double scale = 1.0 / (120 * 1000000.0);
 	UINT64 ops, spans, built;
-	Sh3Cv1kNativeStats(&ops, &spans, &built);
-	Sh3Cv1kV2Report();
+	Cv1kCpu::Sh3Cv1kNativeStats(&ops, &spans, &built);
+	Cv1kCpu::Sh3Cv1kV2Report();
 	bprintf(PRINT_UI, _T("CV1K PERF: core avg %.3f ms peak %.3f ms late %u; CPU %.3f audio %.3f wait %.3f draw %.3f\n"),
 		cv1kFrameNs*scale, cv1kPeakNs/1000000.0, cv1kLate, cv1kCpuNs*scale,
 		cv1kAudioNs*scale, cv1kWaitNs*scale, cv1kDrawNs*scale);
@@ -240,14 +241,14 @@ static void Cv1kProfileFrame(UINT64 start) {
 		(unsigned long long)(ops-cv1kPrevOps), (unsigned long long)(spans-cv1kPrevSpans),
 		(unsigned long long)(built-cv1kPrevBuilt));
 	UINT64 loopAttempts,loopHits,loopOps;
-	Sh3Cv1kLoopStats(&loopAttempts,&loopHits,&loopOps);
+	Cv1kCpu::Sh3Cv1kLoopStats(&loopAttempts,&loopHits,&loopOps);
 	bprintf(PRINT_UI,_T("CV1K LOOP: attempts %llu hits %llu native ops %llu\n"),
 		(unsigned long long)(loopAttempts-cv1kPrevLoopAttempts),
 		(unsigned long long)(loopHits-cv1kPrevLoopHits),
 		(unsigned long long)(loopOps-cv1kPrevLoopOps));
 	cv1kPrevLoopAttempts=loopAttempts;cv1kPrevLoopHits=loopHits;cv1kPrevLoopOps=loopOps;
 	UINT64 interpBlocks,interpLaps,interpOps,interpKinds[3];
-	Sh3Cv1kInterpLoopStats(&interpBlocks,&interpLaps,&interpOps,interpKinds);
+	Cv1kCpu::Sh3Cv1kInterpLoopStats(&interpBlocks,&interpLaps,&interpOps,interpKinds);
 	bprintf(PRINT_UI,_T("CV1K INTERP LOOP: blocks %llu laps %llu ops %llu arithmetic %llu copy %llu fill %llu\n"),
 		(unsigned long long)(interpBlocks-cv1kPrevInterpBlocks),
 		(unsigned long long)(interpLaps-cv1kPrevInterpLaps),
@@ -257,7 +258,7 @@ static void Cv1kProfileFrame(UINT64 start) {
 		(unsigned long long)(interpKinds[2]-cv1kPrevInterpKinds[2]));
 	cv1kPrevInterpBlocks=interpBlocks;cv1kPrevInterpLaps=interpLaps;cv1kPrevInterpOps=interpOps;
 	memcpy(cv1kPrevInterpKinds,interpKinds,sizeof(interpKinds));
-	Sh3Cv1kPollStats poll;Sh3Cv1kGetPollStats(&poll);
+	Sh3Cv1kPollStats poll;Cv1kCpu::Sh3Cv1kGetPollStats(&poll);
 	bprintf(PRINT_UI,_T("CV1K POLL: attempts %llu hits %llu rounds %llu cycles %llu ops %llu RAM %llu idle %llu device %llu last_pc %08x\n"),
 		(unsigned long long)(poll.attempts-cv1kPrevPoll.attempts),
 		(unsigned long long)(poll.hits-cv1kPrevPoll.hits),
@@ -268,7 +269,7 @@ static void Cv1kProfileFrame(UINT64 start) {
 		(unsigned long long)(poll.idleHits-cv1kPrevPoll.idleHits),
 		(unsigned long long)(poll.deviceHits-cv1kPrevPoll.deviceHits),poll.lastPC);
 	cv1kPrevPoll=poll;
-	Sh3Cv1kDataStats data;Sh3Cv1kGetDataStats(&data);
+	Sh3Cv1kDataStats data;Cv1kCpu::Sh3Cv1kGetDataStats(&data);
 	bprintf(PRINT_UI,_T("CV1K DATA: probes %llu cached %llu hits %llu literal %llu copy %llu bytes %llu ops %llu last_pc %08x\n"),
 		(unsigned long long)(data.probes-cv1kPrevData.probes),
 		(unsigned long long)(data.cached-cv1kPrevData.cached),
@@ -278,7 +279,7 @@ static void Cv1kProfileFrame(UINT64 start) {
 		(unsigned long long)(data.bytes-cv1kPrevData.bytes),
 		(unsigned long long)(data.ops-cv1kPrevData.ops),data.lastPC);
 	cv1kPrevData=data;
-	Sh3Cv1kDataFullStats fullData;Sh3Cv1kGetDataFullStats(&fullData);
+	Sh3Cv1kDataFullStats fullData;Cv1kCpu::Sh3Cv1kGetDataFullStats(&fullData);
 	bprintf(PRINT_UI,_T("CV1K DATA FULL: head %llu flag_exit %llu count_exit %llu bit_exit %llu\n"),
 		(unsigned long long)(fullData.headProbes-cv1kPrevDataFull.headProbes),
 		(unsigned long long)(fullData.flagExits-cv1kPrevDataFull.flagExits),
@@ -286,7 +287,7 @@ static void Cv1kProfileFrame(UINT64 start) {
 		(unsigned long long)(fullData.bitExits-cv1kPrevDataFull.bitExits));
 	cv1kPrevDataFull=fullData;
 	UINT64 misses, rejected, full;
-	Sh3Cv1kCacheStats(&misses,&rejected,&full);
+	Cv1kCpu::Sh3Cv1kCacheStats(&misses,&rejected,&full);
 	bprintf(PRINT_UI,_T("CV1K CACHE: misses %llu rejected %llu full %llu\n"),
 		(unsigned long long)(misses-cv1kPrevMiss),(unsigned long long)(rejected-cv1kPrevReject),
 		(unsigned long long)(full-cv1kPrevFull));
@@ -491,6 +492,7 @@ STDDIPINFOEXT(Cv1ks, Cv1ks, Default)
 static void __fastcall main_write_long(UINT32 offset, UINT32 data)
 {
 	if ((offset & 0xffffff80) == 0x18000000) { // 0x18000000 - 0x18000057
+		Cv1kCpu::DeviceAccess(offset, 1);
 		epic12_blitter_write(offset & 0xff, data);
 		return;
 	}
@@ -504,10 +506,14 @@ static void __fastcall main_write_word(UINT32 offset, UINT16 data)
 static void __fastcall main_write_byte(UINT32 offset, UINT8 data)
 {
 	if ((offset & 0xffffff80) == 0x18000000) {
+		Cv1kCpu::DeviceAccess(offset, 1);
 		epic12_blitter_write(offset & 0xff, data);
 		return;
 	}
 
+	switch (offset & ~7) {
+		case 0x10000000: case 0x10400000: case 0x10c00000: Cv1kCpu::DeviceAccess(offset, 1); break;
+	}
 	switch (offset) {
 		case 0x10000000: serflash_data_write(data); return;
 		case 0x10000001: serflash_cmd_write(data); return;
@@ -535,6 +541,7 @@ static void __fastcall main_write_byte(UINT32 offset, UINT8 data)
 static UINT32 __fastcall main_read_long(UINT32 offset)
 {
 	if ((offset & 0xffffff80) == 0x18000000) {
+		Cv1kCpu::DeviceAccess(offset, 0);
 		return epic12_blitter_read(offset & 0xff);
 	}
 
@@ -550,6 +557,7 @@ static bool cv1k_poll_peek(UINT32 address,UINT32 *value,INT32 *extraCycles)
 static UINT16 __fastcall main_read_word(UINT32 offset)
 {
 	if ((offset & 0xffffff80) == 0x18000000) {
+		Cv1kCpu::DeviceAccess(offset, 0);
 		return epic12_blitter_read(offset & 0xff);
 	}
 
@@ -560,9 +568,13 @@ static UINT16 __fastcall main_read_word(UINT32 offset)
 static UINT8 __fastcall main_read_byte(UINT32 offset)
 {
 	if ((offset & 0xffffff80) == 0x18000000) {
+		Cv1kCpu::DeviceAccess(offset, 0);
 		return epic12_blitter_read(offset & 0xff);
 	}
 
+	switch (offset & ~7) {
+		case 0x10000000: case 0x10c00000: Cv1kCpu::DeviceAccess(offset, 0); break;
+	}
 	switch (offset) {
 		case 0x10000000: return serflash_io_read();
 		case 0x10000001: case 0x10000002: case 0x10000003:
@@ -583,7 +595,7 @@ static UINT32 __fastcall main_read_port(UINT32 offset)
 	switch (offset & ~7) {
 		case SH3_PORT_C: return DrvInputs[0];
 		case SH3_PORT_D: return DrvInputs[1];
-		case SH3_PORT_E: return 0xdf | 0x20; // flash ready
+		case SH3_PORT_E: return 0xdf | (serflash_ready_read() ? 0x20 : 0x00); // flash ready
 		case SH3_PORT_F: return DrvInputs[2];
 		case SH3_PORT_L: return DrvInputs[3];
 		case SH3_PORT_J: return 0xff; // blitter(?)
@@ -611,8 +623,8 @@ static UINT32 __fastcall speedhack_read_long(UINT32 offset)
 	// Only query PC on the actual idle-loop address, not on every
 	// long read of this high-traffic RAM page.
 	if (offset == hacky_idle_ram) {
-		const UINT32 pc = Sh3GetPC(-1);
-		if (pc == hacky_idle_pc || pc == hacky_idle_pc+2) Sh3BurnCycles(speedhack_burn);
+		const UINT32 pc = Cv1kCpu::Sh3GetPC(-1);
+		if (pc == hacky_idle_pc || pc == hacky_idle_pc+2) Cv1kCpu::Sh3BurnCycles(speedhack_burn);
 	}
 	UINT32 V = *((UINT32 *)(DrvMainRAM + (offset & 0xfffffc)));
 #ifdef LSB_FIRST
@@ -626,10 +638,10 @@ static UINT16 __fastcall speedhack_read_word(UINT32 offset)
 #if 0
 	// speedhack for all games uses long handler, just passthru for word/byte
 	// reads since this is a high-traffic area. (0xc000000 - 0xc00ffff)
-	UINT32 pc = Sh3GetPC(-1);
+	UINT32 pc = Cv1kCpu::Sh3GetPC(-1);
 	if ( offset == hacky_idle_ram && (pc == hacky_idle_pc || pc == hacky_idle_pc+2)) {
 		//bprintf(0, _T("w"));
-		Sh3BurnCycles(speedhack_burn);
+		Cv1kCpu::Sh3BurnCycles(speedhack_burn);
 	}
 #endif
 	return *((UINT16 *)(DrvMainRAM + (offset & 0xfffffe)));
@@ -638,10 +650,10 @@ static UINT16 __fastcall speedhack_read_word(UINT32 offset)
 static UINT8 __fastcall speedhack_read_byte(UINT32 offset)
 {
 #if 0
-	UINT32 pc = Sh3GetPC(-1);
+	UINT32 pc = Cv1kCpu::Sh3GetPC(-1);
 	if ( offset == hacky_idle_ram && (pc == hacky_idle_pc || pc == hacky_idle_pc+2)) {
 		//bprintf(0, _T("b"));
-		Sh3BurnCycles(speedhack_burn);
+		Cv1kCpu::Sh3BurnCycles(speedhack_burn);
 	}
 #endif
 #ifdef LSB_FIRST
@@ -655,20 +667,23 @@ static void speedhack_set(UINT32 ram, UINT32 pc)
 	hacky_idle_ram = ram;
 	hacky_idle_pc = pc;
 
-	Sh3MapReadLongHandler(1, 0xc000000, 0xc00ffff);
-	Sh3SetReadByteHandler (1, speedhack_read_byte);
-	Sh3SetReadWordHandler (1, speedhack_read_word);
-	Sh3SetReadLongHandler (1, speedhack_read_long);
-	Sh3SetCv1kIdleRead(DrvMainRAM, ram, pc, &speedhack_burn, speedhack_read_long);
+	Cv1kCpu::Sh3MapReadLongHandler(1, 0xc000000, 0xc00ffff);
+	Cv1kCpu::Sh3SetReadByteHandler (1, speedhack_read_byte);
+	Cv1kCpu::Sh3SetReadWordHandler (1, speedhack_read_word);
+	Cv1kCpu::Sh3SetReadLongHandler (1, speedhack_read_long);
+	Cv1kCpu::Sh3SetCv1kIdleRead(DrvMainRAM, ram, pc, &speedhack_burn, speedhack_read_long);
 }
+
+static INT64 flash_cycle_base;
+static INT64 flash_time() { return flash_cycle_base + Cv1kCpu::Sh3TotalCycles(); }
 
 static INT32 DrvDoReset()
 {
 	memset (AllRam, 0, RamEnd - AllRam);
 
-	Sh3Open(0);
-	Sh3Reset();
-	Sh3Close();
+	Cv1kCpu::Sh3Open(0);
+	Cv1kCpu::Sh3Reset();
+	Cv1kCpu::Sh3Close();
 
 	epic12_reset();
 	serflash_reset();
@@ -676,6 +691,7 @@ static INT32 DrvDoReset()
 	ymz770_reset();
 
 	nExtraCycles[0] = 0;
+	flash_cycle_base = 0;
 
 	nPrevBurnCPUSpeedAdjust = -1;
 	nPrevCPUTenth = 0xff;
@@ -792,59 +808,62 @@ static INT32 DrvInit()
 
 	if (DrvLoadRoms()) { return 1; }
 
-	Sh3Init(0, SH3_CLOCK, 0, 0, 0, 0, 0, 1, 0, 1, 0);
-	Sh3Open(0);
+	Cv1kCpu::Select();
+	Cv1kCpu::Sh3Init(0, SH3_CLOCK, 0, 0, 0, 0, 0, 1, 0, 1, 0);
+	Cv1kCpu::Sh3Open(0);
 
-	Sh3MapMemory(DrvMainROM,		0x0000000, 	0x03fffff,	MAP_ROM);
+	Cv1kCpu::Sh3MapMemory(DrvMainROM,		0x0000000, 	0x03fffff,	MAP_ROM);
 	if (is_type_d == 0) {
-		Sh3MapMemory(DrvMainRAM,	0xc000000, 	0xc7fffff,	MAP_RAM);
-		Sh3MapMemory(DrvMainRAM,	0xc800000, 	0xcffffff,	MAP_RAM);
+		Cv1kCpu::Sh3MapMemory(DrvMainRAM,	0xc000000, 	0xc7fffff,	MAP_RAM);
+		Cv1kCpu::Sh3MapMemory(DrvMainRAM,	0xc800000, 	0xcffffff,	MAP_RAM);
 	} else {
-		Sh3MapMemory(DrvMainRAM,	0xc000000, 	0xcffffff,	MAP_RAM);
+		Cv1kCpu::Sh3MapMemory(DrvMainRAM,	0xc000000, 	0xcffffff,	MAP_RAM);
 	}
-	Sh3MapMemory(DrvCacheRAM,		0xf0000000,	0xf0003fff,	MAP_RAM); // this 16k cache area used as ram
+	Cv1kCpu::Sh3MapMemory(DrvCacheRAM,		0xf0000000,	0xf0003fff,	MAP_RAM); // this 16k cache area used as ram
 
-	Sh3SetReadByteHandler (0, main_read_byte);
-	Sh3SetReadWordHandler (0, main_read_word);
-	Sh3SetReadLongHandler (0, main_read_long);
-	Sh3SetCv1kPollRead(main_read_long,cv1k_poll_peek);
-	Sh3SetWriteByteHandler(0, main_write_byte);
-	Sh3SetWriteWordHandler(0, main_write_word);
-	Sh3SetWriteLongHandler(0, main_write_long);
+	Cv1kCpu::Sh3SetReadByteHandler (0, main_read_byte);
+	Cv1kCpu::Sh3SetReadWordHandler (0, main_read_word);
+	Cv1kCpu::Sh3SetReadLongHandler (0, main_read_long);
+	Cv1kCpu::Sh3SetCv1kPollRead(main_read_long,cv1k_poll_peek);
+	Cv1kCpu::Sh3SetWriteByteHandler(0, main_write_byte);
+	Cv1kCpu::Sh3SetWriteWordHandler(0, main_write_word);
+	Cv1kCpu::Sh3SetWriteLongHandler(0, main_write_long);
 
-	Sh3SetReadPortHandler(main_read_port);
-	Sh3SetWritePortHandler(main_write_port);
-	Sh3SetCv1kTrackedIO();
+	Cv1kCpu::Sh3SetReadPortHandler(main_read_port);
+	Cv1kCpu::Sh3SetWritePortHandler(main_write_port);
+	Cv1kCpu::Sh3SetCv1kTrackedIO();
 
 	init_speedhack(); // install the hacky speedhack handler
-	Sh3SetCv1kNative(1);
-	Sh3SetCv1kFastMemory(DrvMainRAM,is_type_d?0x1000000:0x800000,DrvMainROM);
-	Sh3SetCv1kCacheRAM(DrvCacheRAM,0x4000);
+	Cv1kCpu::Sh3SetCv1kNative(1);
+	Cv1kCpu::Sh3SetCv1kFastMemory(DrvMainRAM,is_type_d?0x1000000:0x800000,DrvMainROM);
+	Cv1kCpu::Sh3SetCv1kCacheRAM(DrvCacheRAM,0x4000);
 	Cv1kProfileInit();
 
-	Sh3Close();
+	Cv1kCpu::Sh3Close();
 
 	epic12_init((is_type_d) ? 0x1000000 : 0x0800000, (UINT16*)DrvMainRAM, &DrvDips[0]);
 	epic12_set_perf_enabled(cv1kProfile);
 	serflash_init(DrvFlashROM, 0x8400000);
+	Cv1kCpu::Sh3SetCacheTiming();
+	serflash_set_read_timing(Cv1kCpu::TimingEnabled() ? flash_time : NULL, (INT64)SH3_CLOCK * 25 / 1000000);
 	rtc9701_init();
 
 	ymz770_init(DrvSoundROM, 0x800000);
 	ymz770_perf_enable(cv1kDiag);
 	ymz770_set_volume(2.0);
-	ymz770_set_buffered(Sh3TotalCycles, SH3_CLOCK);
+	ymz770_set_buffered(Cv1kCpu::Sh3TotalCycles, SH3_CLOCK);
 	DrvDoReset();
-	Sh3SetCv1kReadyRead(epic12_direct_busy_state(),main_read_long);
+	Cv1kCpu::Sh3SetCv1kReadyRead(epic12_direct_busy_state(),main_read_long);
 	// main_write_port explicitly ignores port J. Preserve the internal
 	// PJDR shadow write while avoiding that exact no-op callback.
-	Sh3SetCv1kInternalIO(main_write_port);
+	Cv1kCpu::Sh3SetCv1kInternalIO(main_write_port);
 
 	return 0;
 }
 
 static INT32 DrvExit()
 {
-	Sh3Exit();
+	Cv1kCpu::Sh3Exit();
 
 	epic12_exit();
 	serflash_exit();
@@ -886,8 +905,8 @@ static INT32 DrvFrame()
 		DriverClock = (INT32)((INT64)SH3_CLOCK * dPercent / 100);
 		speedhack_burn = (double)((double)DriverClock / 1000000) * 10; // 10us
 
-		Sh3SetClockCV1k(DriverClock);
-		ymz770_set_buffered(Sh3TotalCycles, DriverClock);
+		Cv1kCpu::Sh3SetClockCV1k(DriverClock);
+		ymz770_set_buffered(Cv1kCpu::Sh3TotalCycles, DriverClock);
 
 		bprintf(0, _T("Main Clock %d  at %0.1f%%  Adjusted Clock %d\n"), SH3_CLOCK, dPercent, DriverClock);
 	}
@@ -898,7 +917,8 @@ static INT32 DrvFrame()
 		epic12_set_blitterdelay_method(DrvDips[2] & 0x20);
 		epic12_set_blitterdelay((delay) ? ((delay - 1) + 50) : 0, speedhack_burn);
 		epic12_set_blitterthreading(DrvDips[1] & 1);
-		Sh3SetTimerGranularity(DrvDips[1] & 2);
+		Cv1kCpu::Sh3SetTimerGranularity(DrvDips[1] & 2);
+		if (Cv1kCpu::TimingEnabled()) serflash_set_read_timing(flash_time, (INT64)DriverClock * 25 / 1000000);
 
 		// test stuff for el_rika
 		epic12_set_blitter_clipping_margin(!(DrvDips[2] & 0x40));
@@ -922,43 +942,44 @@ static INT32 DrvFrame()
 		hold_coin.checklow(1, DrvInputs[0], 1<<3, 2);
 	}
 
-	Sh3NewFrame();
+	if (Cv1kCpu::TimingEnabled()) flash_cycle_base += Cv1kCpu::Sh3TotalCycles();
+	Cv1kCpu::Sh3NewFrame();
 
 	INT32 nInterleave = 240;
 	INT32 nCyclesTotal[1] = { DriverClock / 60 };
 	INT32 nCyclesDone[1] = { nExtraCycles[0] };
 
-	Sh3Open(0);
+	Cv1kCpu::Sh3Open(0);
 	if(cv1kDiag)Cv1kDiagBegin();
 	phase = Cv1kNow();
 	const UINT64 threadStart=Cv1kThreadNow();
 
 	// The synchronous CPU loop owns guest memory; external frontend
 	// access is fenced on entry/exit. Tracked writes still fence within.
-	Sh3Cv1kFrameFence(true);
+	Cv1kCpu::Sh3Cv1kFrameFence(true);
 	if(cv1kDiag){
 		for(INT32 i=0;i<nInterleave;i++){
-			const UINT32 pc=Sh3GetPC(-1);
+			const UINT32 pc=Cv1kCpu::Sh3GetPC(-1);
 			const UINT64 begin=Cv1kNow();
-			CPU_RUN(0, Sh3);
+			CPU_RUN(0, Cv1kCpu::Sh3);
 			const UINT64 elapsed=Cv1kNow()-begin;
 			if(elapsed>diagFrame.sliceNs){
 				diagFrame.sliceNs=elapsed;diagFrame.slicePC=pc;
-				diagFrame.sliceEndPC=Sh3GetPC(-1);diagFrame.sliceIndex=i;
+				diagFrame.sliceEndPC=Cv1kCpu::Sh3GetPC(-1);diagFrame.sliceIndex=i;
 				diagFrame.sliceCodePC=pc>=8?pc-8:pc;
 				memset(diagFrame.sliceCode,0,sizeof(diagFrame.sliceCode));
-				diagFrame.sliceCodeCount=Sh3Cv1kPeekCode(diagFrame.sliceCodePC,diagFrame.sliceCode,12);
+				diagFrame.sliceCodeCount=Cv1kCpu::Sh3Cv1kPeekCode(diagFrame.sliceCodePC,diagFrame.sliceCode,12);
 			}
 		}
 	}else{
 		for (INT32 i = 0; i < nInterleave; i++)
 		{
-			CPU_RUN(0, Sh3);
+			CPU_RUN(0, Cv1kCpu::Sh3);
 		}
 	}
 
-	Sh3Cv1kFrameFence(false);
-	Sh3SetIRQLine(2, CPU_IRQSTATUS_HOLD);
+	Cv1kCpu::Sh3Cv1kFrameFence(false);
+	Cv1kCpu::Sh3SetIRQLine(2, CPU_IRQSTATUS_HOLD);
 	if (cv1kProfile) {
 		const UINT64 elapsed=Cv1kNow()-phase;
 		cv1kCpuNs+=elapsed;
@@ -980,7 +1001,7 @@ static INT32 DrvFrame()
 
 	nExtraCycles[0] = nCyclesDone[0] - nCyclesTotal[0];
 
-	Sh3Close();
+	Cv1kCpu::Sh3Close();
 
 	rtc9701_once_per_frame();
 
@@ -1002,7 +1023,7 @@ static INT32 DrvFrame()
 	if (cv1kProfile) cv1kDrawNs += Cv1kNow() - phase;
 	Cv1kProfileFrame(frameStart);
 #if defined(SH3_CV1K_OPSTAT) && SH3_CV1K_OPSTAT
-	Sh3Cv1kOpStatsFrame();
+	Cv1kCpu::Sh3Cv1kOpStatsFrame();
 #endif
 	return 0;
 }
@@ -1019,12 +1040,13 @@ static INT32 DrvScan(INT32 nAction, INT32 *pnMin)
 
 	if (nAction & ACB_DRIVER_DATA)
 	{
-		Sh3Scan(nAction);
+		Cv1kCpu::Sh3Scan(nAction);
 
 		ymz770_scan(nAction, pnMin);
 		epic12_scan(nAction, pnMin);
 
 		SCAN_VAR(nExtraCycles);
+		if (Cv1kCpu::TimingEnabled()) SCAN_VAR(flash_cycle_base);
 
 		hold_coin.scan();
 	}

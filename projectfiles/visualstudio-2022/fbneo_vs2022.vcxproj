@@ -1320,6 +1320,7 @@ del %(Filename).exe
     <ClCompile Include="..\..\src\cpu\s2650_intf.cpp" />
     <ClCompile Include="..\..\src\cpu\sh2\sh2.cpp" />
     <ClCompile Include="..\..\src\cpu\sh4\sh4.cpp" />
+    <ClCompile Include="..\..\src\cpu\sh4\sh4_official.cpp" />
     <ClCompile Include="..\..\src\cpu\rv32\rv32.cpp" />
     <ClCompile Include="..\..\src\cpu\tlcs90\tlcs90.cpp" />
     <ClCompile Include="..\..\src\cpu\tlcs90_intf.cpp" />

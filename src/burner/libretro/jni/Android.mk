@@ -14,8 +14,11 @@ HAVE_NEON                 := 0
 USE_CYCLONE               := 0
 SUPPORT_LARGE_FILES       := 1
 
+# ARMv7 NEON is optional; set FBNEO_ARM_NEON=0 for baseline ARMv7 devices.
+FBNEO_ARM_NEON ?= 1
+
 ifeq ($(TARGET_ARCH_ABI),armeabi-v7a)
-  HAVE_NEON               := 1
+  HAVE_NEON               := $(FBNEO_ARM_NEON)
   # see https://github.com/finalburnneo/FBNeo/issues/2201
   SUPPORT_LARGE_FILES     := 0
 endif
@@ -54,7 +57,7 @@ endif
 
 ifeq ($(TARGET_ARCH_ABI),armeabi-v7a)
   LOCAL_ARM_MODE := arm
-  LOCAL_ARM_NEON := true
+  LOCAL_ARM_NEON := $(if $(filter 1,$(FBNEO_ARM_NEON)),true,false)
 endif
 
 include $(BUILD_SHARED_LIBRARY)

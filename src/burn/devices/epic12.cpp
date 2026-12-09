@@ -9,6 +9,7 @@ Redistributions may not be sold, nor may they be used in a commercial product or
 #include "burnint.h"
 #include "tiles_generic.h"
 #include "sh4_intf.h"
+#include "cv1k_cpu.h"
 #include "cv1k_runtime_policy.h"
 #include "thready.h"
 #include "rectangle.h"
@@ -355,7 +356,7 @@ static UINT8 *dips; // pointer to cv1k's dips
 static void blitter_delay_callback(int)
 {
 	m_blitter_busy = 0;
-	//bprintf(0, _T("cyc @ blitdelay callback: %d\n"), Sh3TotalCycles());
+	//bprintf(0, _T("cyc @ blitdelay callback: %d\n"), Cv1kCpu::Sh3TotalCycles());
 }
 
 // Profile only at whole-list boundaries. Worker wall time overlaps CPU
@@ -551,7 +552,7 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
 	if(blitTilesEnabled)bprintf(PRINT_UI,_T("CV1000 EPIC12 adaptive tile-first planning: %s\n"),blitTileFirstEnabled?_T("enabled"):_T("disabled"));
 #endif
 
-	sh4_set_cave_blitter_delay_func(blitter_delay_callback);
+	Cv1kCpu::sh4_set_cave_blitter_delay_func(blitter_delay_callback);
 }
 
 void epic12_set_blitterthreading(INT32 value)
@@ -674,6 +675,7 @@ static void gfx_upload_shadow_copy(UINT32 *addr)
 	// TODO: There's additional overhead to these request thats are not included. The BREQ
 	// assertion also puts CPU into WAIT, if it needs uncached RAM accesses.
 	int num_sram_clk = (16 + dimx * dimy * 2 ) / 4;
+	Cv1kCpu::BusStall(num_sram_clk * 2);
 	m_blit_delay_ns += num_sram_clk * EP1C_SRAM_CLK_NANOSEC;
 	m_blit_idle_op_bytes = 0;
 }
@@ -1889,11 +1891,11 @@ static void gfx_exec_write(UINT32 data)
 				{
 					m_blitter_busy = 1;
 					int delay = epic12_device_blit_delay*(15 * m_delay_scale / 50);
-					INT32 cycles = (INT32)((double)((double)delay / 1000000000) * sh4_get_cpu_speed());
+					INT32 cycles = (INT32)((double)((double)delay / 1000000000) * Cv1kCpu::sh4_get_cpu_speed());
 
 					//bprintf(0, _T("old_blitter_delay  %d   cycles  %d\n"),delay, cycles);
 
-					sh4_set_cave_blitter_delay_timer(cycles);
+					Cv1kCpu::sh4_set_cave_blitter_delay_timer(cycles);
 				}
 				else
 				{
@@ -1912,11 +1914,11 @@ static void gfx_exec_write(UINT32 data)
 
 				m_blitter_busy = 1;
 
-				INT32 cycles = (INT32)((double)((double)m_blit_delay_ns / 1000000000) * sh4_get_cpu_speed());
+				INT32 cycles = (INT32)((double)((double)m_blit_delay_ns / 1000000000) * Cv1kCpu::sh4_get_cpu_speed());
 
 				//bprintf(0, _T("new blit_delay  %I64d   cycles  %d\n"),m_blit_delay_ns, cycles);
 
-				sh4_set_cave_blitter_delay_timer(cycles);
+				Cv1kCpu::sh4_set_cave_blitter_delay_timer(cycles);
 			}
 
 			epic12_device_blit_delay = 0;
@@ -2049,7 +2051,7 @@ UINT32 epic12_blitter_read(UINT32 offset)
 			{
 				//m_maincpu->spin_until_time(attotime::from_usec(10));
 				if (sleep_on_busy) {
-					Sh3BurnCycles(m_burn_cycles); // 0x400 @ (12800000*8)
+					Cv1kCpu::Sh3BurnCycles(m_burn_cycles); // 0x400 @ (12800000*8)
 				}
 				//bprintf(0, _T("%d frame - blitter busy read....."), nCurrentFrame);
 

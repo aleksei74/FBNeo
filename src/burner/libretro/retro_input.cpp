@@ -1825,9 +1825,11 @@ static INT32 GameInpSpecialOne(struct GameInp* pgi, INT32 nPlayer, char* szb, ch
 		}
 	}
 
-	// DsNo CPS Changer Pause mapping, including Korean translation clones.
-	// Street Fighter Zero (CPS Changer)
-	// Tenchi wo Kurau II (CPS Changer)
+	// Street Fighter Zero (CPS Changer, Japan 951020)
+	// Street Fighter Zero (CPS Changer, Korea 040820)
+	// Tenchi wo Kurau II: Sekiheki no Tatakai (CPS Changer, Japan 921031)
+	// Tenchi wo Kurau II: Sekiheki no Tatakai (CPS Changer, Korean Translation 921031)
+	// Tenchi wo Kurau II: Sekiheki no Tatakai (CPS Changer, Korean Translation 921031, Unlock Ura Mode)
 	if ((parentrom && strcmp(parentrom, "sfzch") == 0) ||
 		(drvname && strcmp(drvname, "sfzch") == 0) ||
 		(parentrom && strcmp(parentrom, "sfzchk") == 0) ||
@@ -1922,6 +1924,18 @@ static INT32 GameInpSpecialOne(struct GameInp* pgi, INT32 nPlayer, char* szb, ch
 		}
 		if (strcmp("Pitch", description) == 0) {
 			GameInpAnalog2RetroInpAnalog(pgi, nPlayer, RETRO_DEVICE_ID_ANALOG_Y, RETRO_DEVICE_INDEX_ANALOG_RIGHT, description);
+		}
+	}
+
+	// Waku Waku Sonic Patrol Car
+	if ((parentrom && strcmp(parentrom, "soniccar") == 0) ||
+		(drvname && strcmp(drvname, "soniccar") == 0)
+	) {
+		if (strcmp("Rt Stick Left", szn) == 0) {
+			GameInpDigital2RetroInpKey(pgi, 0, RETRO_DEVICE_ID_JOYPAD_L, szn);
+		}
+		if (strcmp("Rt Stick Right", szn) == 0) {
+			GameInpDigital2RetroInpKey(pgi, 0, RETRO_DEVICE_ID_JOYPAD_R, szn);
 		}
 	}
 

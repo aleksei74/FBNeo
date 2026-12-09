@@ -1717,7 +1717,6 @@ static struct BurnRomInfo neogeoRomDesc[] = {
 
 	{ "sm1.sm1",           0x20000, 0x94416d67, BRF_ESS | BRF_PRG | BRF_BIOS                        }, // 37 Z80 BIOS
 	{ "sfix.sfix",         0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 STD_ROM_PICK(neogeo)
@@ -1813,7 +1812,6 @@ static struct BurnRomInfo neoMVSRomDesc[] = {
 
 	{ "sm1.sm1",           0x20000, 0x94416d67, BRF_ESS | BRF_PRG | BRF_BIOS                        }, // 37 Z80 BIOS
 	{ "sfix.sfix",         0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 STD_ROM_PICK(neoMVS)
@@ -1862,7 +1860,6 @@ static struct BurnRomInfo neotrackballRomDesc[] = {
 //	{ "sm1.sm1",					0x20000, 0x94416d67, BRF_ESS | BRF_PRG | BRF_BIOS							}, // 37 Z80 BIOS
 	{ "",							0x00000, 0x00000000, 0														}, // 37 Z80 BIOS
 	{ "sfix.sfix",					0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS										}, // 38 Text layer tiles
-	{ "000-lo.lo",					0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS										}, // 39 Zoom table
 };
 
 static struct BurnRomInfo ms5pcbBIOSRomDesc[] = {
@@ -1906,7 +1903,6 @@ static struct BurnRomInfo ms5pcbBIOSRomDesc[] = {
 
 	{ "",                  0x00000, 0x00000000, 0                                                   }, // 37 Z80 BIOS
 	{ "sfix.sfix",         0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 static struct BurnRomInfo svcpcbBIOSRomDesc[] = {
@@ -1950,7 +1946,6 @@ static struct BurnRomInfo svcpcbBIOSRomDesc[] = {
 
 	{ "",                  0x00000, 0x00000000, 0                                                   }, // 37 Z80 BIOS
 	{ "sfix.sfix",         0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 static struct BurnRomInfo kf2k3pcbBIOSRomDesc[] = {
@@ -1994,7 +1989,6 @@ static struct BurnRomInfo kf2k3pcbBIOSRomDesc[] = {
 
 	{ "",                  0x00000, 0x00000000, 0                                                   }, // 37 Z80 BIOS
 	{ "sfix.sfix",         0x20000, 0xc2ea0cfd, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 struct BurnDriver BurnDrvNeoGeo = {
@@ -2078,15 +2072,13 @@ static struct BurnRomInfo neocdzRomDesc[] = {
 	{ "neocd_sz.rom",         0x080000, 0x42f6b6c4, BRF_ESS | BRF_PRG | BRF_BIOS | BRF_OPT }, // by SMKDan!
 	{ "uni-bioscd33.rom",     0x080000, 0xff3abc59, BRF_ESS | BRF_PRG | BRF_BIOS | BRF_OPT }, // by razoola!
 	{ "uni-bioscd32.rom",     0x080000, 0x0ffb3127, BRF_ESS | BRF_PRG | BRF_BIOS | BRF_OPT }, // also by razoola!
-	{ "",                     0x000000, 0x00000000, 0                                      }, // spacer woman, she just wants to love you
-	{ "000-lo.lo",            0x020000, 0x5a86cff2, BRF_ESS | BRF_PRG | BRF_BIOS           },
 };
 
 STD_ROM_PICK(neocdz)
 STD_ROM_FN(neocdz)
 
 struct BurnDriver BurnDrvNeocdz = {
-	"neocdz", NULL, "neogeo", NULL, "1996",
+	"neocdz", NULL, NULL, NULL, "1996",
 	"Neo Geo CDZ system\0", "System - media selected seperately", "SNK", "Neo Geo CDZ",
 	NULL, NULL, NULL, NULL,
 	BDF_GAME_WORKING | BDF_BOARDROM, 2, HARDWARE_SNK_NEOCD, GBF_MISC, 0,
@@ -32088,18 +32080,18 @@ struct BurnDriver BurnDrvFatfury3k = {
 // Aggressors of Dark Kombat / Tsuukai GANGAN Koushinkyoku (Korean Translation)
 
 static struct BurnRomInfo aodkrRomDesc[] = {
-	{ "074-p1k.p1",   0x200000, 0xbd565ead, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ TC5316200
+	{ "074-p1k.p1",   0x200000, 0x8489a835, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ TC5316200
 
-	{ "074-s1k.s1",   0x020000, 0x4197d284, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
+	{ "074-s1k.s1",   0x020000, 0x06310127, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
 
-	{ "074-c1k.c1",   0x200000, 0xc91a33b1, 3 | BRF_GRA },           //  2 Sprite data		/ TC5316200
-	{ "074-c2k.c2",   0x200000, 0x8e3a785b, 3 | BRF_GRA },           //  3 					/ TC5316200
+	{ "074-c1k.c1",   0x200000, 0x3665ce46, 3 | BRF_GRA },           //  2 Sprite data		/ TC5316200
+	{ "074-c2k.c2",   0x200000, 0x3ca224d0, 3 | BRF_GRA },           //  3 					/ TC5316200
 	{ "074-c3.c3",    0x200000, 0x7fff4d41, 3 | BRF_GRA },           //  4 					/ TC5316200
 	{ "074-c4.c4",    0x200000, 0x48db3e0a, 3 | BRF_GRA },           //  5 					/ TC5316200
 	{ "074-c5.c5",    0x200000, 0xc74c5e51, 3 | BRF_GRA },           //  6 					/ TC5316200
 	{ "074-c6.c6",    0x200000, 0x73e8e7e0, 3 | BRF_GRA },           //  7 					/ TC5316200
-	{ "074-c7k.c7",   0x200000, 0xac7daa01, 3 | BRF_GRA },           //  8 					/ TC5316200
-	{ "074-c8k.c8",   0x200000, 0x14e7ad71, 3 | BRF_GRA },           //  9 					/ TC5316200
+	{ "074-c7k.c7",   0x200000, 0x1b78f611, 3 | BRF_GRA },           //  8 					/ TC5316200
+	{ "074-c8k.c8",   0x200000, 0xf2bac2fd, 3 | BRF_GRA },           //  9 					/ TC5316200
 
 	{ "074-m1.m1",    0x020000, 0x5a52a9d1, 4 | BRF_ESS | BRF_PRG }, // 10 Z80 code			/ TC531001
 

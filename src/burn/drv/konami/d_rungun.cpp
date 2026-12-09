@@ -57,7 +57,6 @@ static UINT8 k054321_active;
 static UINT8 k054321_volume;
 static UINT8 ccu_regs[0x10];
 static UINT8 sound_ctrl;
-static UINT8 sound_nmi_clk;
 static UINT8 sound_mute;
 static UINT8 roz_rombase;
 static UINT8 video_mux_bank;
@@ -226,13 +225,9 @@ static void psac_callback(INT32 offset, UINT16 *ram, INT32 *code, INT32 *color, 
 	*color = (0x10 + (attr & 0x0f)) << 4;
 }
 
-static void sound_nmi_callback(INT32 state)
+static void sound_nmi_callback(INT32)
 {
-	if ((sound_ctrl & 0x10) && !sound_nmi_clk && state) {
-		ZetNmi();
-	}
-
-	sound_nmi_clk = state;
+	if (sound_ctrl & 0x10) ZetNmi();
 }
 
 static void k054321_update_volume()
@@ -291,7 +286,6 @@ static void k054321_main_write(UINT8 offset, UINT8 data)
 }
 
 static bool rungun_frame_active;
-extern int FBA_LuaRunning();
 static void RungunRenderSound();
 struct RungunSoundCommand {
 	enum Kind { Slice, Write, Mute, Irq, Finish } kind;
@@ -352,8 +346,6 @@ static UINT8 RungunSoundReply()
 
 static void RungunBeginFrame()
 {
-	if (FBA_LuaRunning())
-		;
 	rungun_frame_active = false;
 	RungunOpenSound();
 }
@@ -538,7 +530,8 @@ static void sprite_dma_copy(INT32 src_bank)
 {
 	UINT16 *dst = (UINT16 *)K053247Ram;
 	UINT16 *src = (UINT16 *)DrvSprRAM;
-	INT32 src_offset = (src_bank & 1) * 0x1000;
+	// Each CPU-visible OBJ RAM bank is 0x2000 bytes; DMA copies its first 0x1000.
+	const INT32 src_offset = (src_bank & 1) * (0x2000 / sizeof(UINT16));
 
 	for (INT32 i = 0; i < 0x1000 / 2; i++) {
 		dst[i] = src[src_offset + i];
@@ -803,7 +796,14 @@ static void __fastcall rungun_main_write_word(UINT32 address, UINT16 data)
 	}
 
 	if (address >= 0x640000 && address <= 0x640007) {
-		K053246Write(address & 0x07, data | 0x10000);
+		const INT32 reg = address & 6;
+		if (reg < 4) {
+			// The sprite renderer reads the X/Y offsets high byte first.
+			K053246Write(reg, data >> 8);
+			K053246Write(reg + 1, data & 0xff);
+		} else {
+			K053246Write(reg, data | 0x10000);
+		}
 		return;
 	}
 
@@ -883,7 +883,8 @@ static void __fastcall rungun_main_write_byte(UINT32 address, UINT8 data)
 	}
 
 	if (address >= 0x640000 && address <= 0x640007) {
-		K053246Write((address & 0x07) ^ 1, data);
+		const INT32 reg = address & 7;
+		K053246Write(reg < 4 ? reg : (reg ^ 1), data);
 		return;
 	}
 
@@ -944,7 +945,6 @@ static void DrvDoReset()
 	ccu_regs[0x08] = 1;
 
 	sound_ctrl = 0;
-	sound_nmi_clk = 0;
 	roz_rombase = 0;
 	video_mux_bank = 1;
 	spriteram_bank = 0;
@@ -1201,14 +1201,11 @@ static INT32 DrvInitCommon(INT32 dual)
 
 	GenericTilesInit();
 	konami_palette32 = DrvPalette;
-	K053936SetRenderTarget(konami_bitmap32, konami_palette32, konami_priority_bitmap);
 
-	K053247Init(DrvGfxROM1, DrvGfxROMExp1, 0x7fffff, sprite_callback, 1);
+	K053247Init(DrvGfxROM1, DrvGfxROMExp1, 0x7fffff, sprite_callback, 1 | K053247_OPSET_WRAP);
 	K053247SetBpp(4);
-	K053247SetRamSize(0x4000);
 	K053247SetSpriteOffset(-8, -17);
 	K053247SetVisibleOffset(RNG_VISIBLE_X, RNG_VISIBLE_Y);
-	K053246SetOffsetByteSwap(1);
 	K053936Init(0, DrvPsacRAM + 0x000000, 0x100000, 128 * 16, 128 * 16, psac_callback);
 	K053936Init(1, DrvPsacRAM + 0x100000, 0x100000, 128 * 16, 128 * 16, psac_callback);
 	K053936EnableWrap(0, 0);
@@ -1217,8 +1214,8 @@ static INT32 DrvInitCommon(INT32 dual)
 	K053936SetOffset(1, 34 - RNG_VISIBLE_X, 9 - RNG_VISIBLE_Y);
 
 	K054539Init(0, 18432000, DrvSndROM, 0x400000);
-	// RUNGUN: NMI input consumes timer edges, not the legacy chip index.
-	K054539SetFlags(0, K054539_UPDATE_AT_KEYON | K054539_TIMER_EDGES);
+	// The shared timer delivers one callback per full period to chip 0.
+	K054539SetFlags(0, K054539_UPDATE_AT_KEYON);
 	K054539SetIRQCallback(0, sound_nmi_callback);
 	K054539SetRoute(0, BURN_SND_K054539_ROUTE_1, 1.00, BURN_SND_ROUTE_RIGHT);
 	K054539SetRoute(0, BURN_SND_K054539_ROUTE_2, 1.00, BURN_SND_ROUTE_LEFT);
@@ -1373,6 +1370,7 @@ static void DrvRenderDualScreen()
 
 static INT32 DrvDraw()
 {
+	K053936SetRenderTarget(konami_bitmap32, DrvPalette, konami_priority_bitmap);
 	if (RungunDualOutputEnabled() && nScreenWidth >= 768) {
 		DrvRenderDualScreen();
 	} else {
@@ -1510,7 +1508,6 @@ static INT32 DrvScan(INT32 nAction, INT32 *pnMin)
 		SCAN_VAR(k054321_volume);
 		SCAN_VAR(ccu_regs);
 		SCAN_VAR(sound_ctrl);
-		SCAN_VAR(sound_nmi_clk);
 		SCAN_VAR(roz_rombase);
 		SCAN_VAR(video_mux_bank);
 		SCAN_VAR(spriteram_bank);

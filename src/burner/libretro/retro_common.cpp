@@ -248,7 +248,7 @@ static struct retro_core_option_v2_definition var_fbneo_diagnostic_input = {
 		{ "Hold Select + L + R", NULL },
 		{ NULL,                  NULL },
 	},
-	"Select + L + R"
+	"Hold Start"
 };
 static struct retro_core_option_v2_definition var_fbneo_hiscores = {
 	"fbneo-hiscores",
@@ -2156,5 +2156,3 @@ void SetSekCpuCore()
 	nSekCpuCore = (bCycloneEnabled ? 0 : 1);
 }
 #endif
-
-int FBA_LuaRunning() { return 0; }
