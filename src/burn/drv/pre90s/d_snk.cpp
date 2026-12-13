@@ -9392,7 +9392,7 @@ struct BurnDriver BurnDrvFsoccerba = {
 static struct BurnRomInfo psychoskRomDesc[] = {
 	{ "ps7.4m",			0x10000, 0x05dfb409, 1 | BRF_ESS | BRF_PRG }, //  0 Z80 #0 Code
 
-	{ "ps6.8m",			0x10000, 0x5f426ddb, 2 | BRF_ESS | BRF_PRG }, //  1 Z80 #1 Code
+	{ "ps6k.8m",		0x10000, 0x1fd452fc, 2 | BRF_ESS | BRF_PRG }, //  1 Z80 #1 Code
 
 	{ "ps5.6j",			0x10000, 0xbbd0a8e3, 3 | BRF_ESS | BRF_PRG }, //  2 Z80 #2 Code
 
@@ -9423,8 +9423,8 @@ static struct BurnRomInfo psychoskRomDesc[] = {
 	{ "ps23.10r",		0x10000, 0xc4488472, 8 | BRF_GRA },	      	  // 23
 	{ "ps24.10s",		0x10000, 0x8ec7fe18, 8 | BRF_GRA },	      	  // 24
 
-	{ "ps1k.5b",		0x10000, 0x2e1d3408, 15 | BRF_SND },	      // 25 Samples
-	{ "ps2k.5c",		0x10000, 0xebc181b1, 15 | BRF_SND },	      // 26
+	{ "ps1k.5b",		0x10000, 0x1d76f3f1, 15 | BRF_SND },	      // 25 Samples
+	{ "ps2k.5c",		0x10000, 0x248c7c3a, 15 | BRF_SND },	      // 26
 	{ "ps3k.5d",		0x10000, 0x93f00dc7, 15 | BRF_SND },	      // 27
 	{ "ps4k.5f",		0x10000, 0x332189e3, 15 | BRF_SND },	      // 28
 };

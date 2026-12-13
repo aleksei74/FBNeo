@@ -621,3 +621,9 @@ endif
 #
 
 FORCE:
+
+# CDXA device implementation is included by the System 12 driver.
+d_namcos12.o: $(srcdir)burn/drv/pst90s/namcos12_cdxa.h
+
+# ST-V device implementations are included by the driver.
+d_stv.o: $(srcdir)burn/drv/sega/stv_video.h $(srcdir)burn/drv/sega/stv_rax.h $(srcdir)burn/drv/sega/stv_scsp.h $(srcdir)burn/drv/sega/stv_scudsp.h $(srcdir)burn/drv/sega/stv_5881.h $(srcdir)burn/drv/sega/stv_5838.h

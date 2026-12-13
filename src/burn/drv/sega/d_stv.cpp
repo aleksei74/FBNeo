@@ -1314,7 +1314,7 @@ static INT32 DrvInit()
 	if (!strcmp(CurrentGame->name, "ffreveng")) CryptKey = 0x0524ac01;
 	if (!strcmp(CurrentGame->name, "rsgun")) CryptKey = 0x05272d01;
 	if (!strcmp(CurrentGame->name, "sss")) CryptKey = 0x052b6901;
-	CryptFpgaRegisters = !strcmp(CurrentGame->name, "twcup98");
+	CryptFpgaRegisters = !strcmp(CurrentGame->name, "twcup98") || !strcmp(CurrentGame->name, "twcup98k");
 	if (CryptFpgaRegisters) CryptKey = 0x05200913;
 	if (!strcmp(CurrentGame->name, "twsoc98")) CryptKey = 0x05200913;
 
@@ -3873,6 +3873,7 @@ static const StvGame StvGames[] = {
 	{ "decathlto", DecathltoLoads, sizeof(DecathltoLoads) / sizeof(DecathltoLoads[0]), 128, -1, 1 },
 	{ "twcup98", Twcup98Loads, sizeof(Twcup98Loads) / sizeof(Twcup98Loads[0]), 128, -1, 1 },
 	{ "twsoc98", Twsoc98Loads, sizeof(Twsoc98Loads) / sizeof(Twsoc98Loads[0]), 128, -1, 1 },
+	{ "twcup98k", Twcup98Loads, sizeof(Twcup98Loads) / sizeof(Twcup98Loads[0]), 128, -1, 1 },
 	{ "magzun", MagzunLoads, sizeof(MagzunLoads) / sizeof(MagzunLoads[0]), 128, 7, 1 },
 	{ "yattrmnp", YattrmnpLoads, sizeof(YattrmnpLoads) / sizeof(YattrmnpLoads[0]), 128, -1, 1 },
 	{ "choroqhr", ChoroqhrLoads, sizeof(ChoroqhrLoads) / sizeof(ChoroqhrLoads[0]), 128, 8, 1 },
@@ -4623,3 +4624,39 @@ struct BurnDriver BurnDrvSfish2j = {
 	320, 224, 4, 3
 };
 
+//========================
+// Add Korean Translation
+//========================
+
+// Tecmo World Cup '98 (JUET 980410 V1.000, Korean Translation)
+
+static struct BurnRomInfo Twcup98kRomDesc[] = {
+	{ "epr20819k.24", 0x100000, 0xbe5a9721, 1 | BRF_PRG | BRF_ESS }, // cart
+	{ "mpr20821k.12", 0x400000, 0x8f8f58b4, 1 | BRF_PRG | BRF_ESS },
+	{ "mpr20822k.13", 0x400000, 0xacdf40f4, 1 | BRF_PRG | BRF_ESS },
+	{ "mpr20823k.14", 0x400000, 0x7f46e733, 1 | BRF_PRG | BRF_ESS },
+	{ "mpr20824k.15", 0x400000, 0xc07b39a8, 1 | BRF_PRG | BRF_ESS },
+};
+
+STDROMPICKEXT(Twcup98k, Twcup98k, Stvbios)
+STD_ROM_FN(Twcup98k)
+
+static const StvRomLoad Twcup98kLoads[] = {
+	{  0, 0x0000001, 0x0100000, 2 },
+	{  0, 0x0200000, 0x0100000, 0 },
+	{  0, 0x0300000, 0x0100000, 0 },
+	{  1, 0x0400000, 0x0400000, 1 },
+	{  2, 0x0800000, 0x0400000, 1 },
+	{  3, 0x0c00000, 0x0400000, 1 },
+	{  4, 0x1000000, 0x0400000, 1 },
+};
+
+struct BurnDriver BurnDrvTwcup98k = {
+	"twcup98k", "twcup98", "stvbios", NULL, "2026",
+	"Tecmo World Cup '98 (JUET 980410 V1.000, Korean Translation)\0", NULL, "Tecmo", "ST-V",
+	L"Tecmo World Cup '98 (JUET 980410 V1.000, Korean Translation)\0\uD14C\uD06C\uBAA8 \uC6D4\uB4DC \uCEF5 '98 (JUET 980410 V1.000, \uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_SEGA_MISC, GBF_MISC, 0,
+	NULL, Twcup98kRomInfo, Twcup98kRomName, NULL, NULL, NULL, NULL, StvInputInfo, NULL,
+	DrvInit, DrvExit, DrvFrame, DrvDraw, DrvScan, &DrvRecalc, 0x8000,
+	320, 224, 4, 3
+};

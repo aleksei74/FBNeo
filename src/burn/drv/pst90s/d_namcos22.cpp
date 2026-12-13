@@ -4190,7 +4190,7 @@ static struct BurnInputInfo CybrcyccInputList[] = {
 	SS22_COIN_INPUTS
 	{"P1 Start",		BIT_DIGITAL,	DrvJoy1 + 4,	"p1 start"	},
 	A("P1 Bike Bank",	BIT_ANALOG_REL,	&DrvAnalogPort0,"p1 x-axis"	),
-	A("P1 Throttle",	BIT_ANALOG_REL,	&DrvAnalogPort1,"p1 fire 1"	),
+	A("P1 Accelerator",	BIT_ANALOG_REL,	&DrvAnalogPort1,"p1 fire 1"	),
 	A("P1 Brake",		BIT_ANALOG_REL,	&DrvAnalogPort2,"p1 fire 2"	),
 	SS22_SYSTEM_INPUTS
 };
@@ -4228,7 +4228,7 @@ static struct BurnInputInfo AquajetInputList[] = {
 	SS22_COIN_INPUTS
 	{"P1 Start",		BIT_DIGITAL,	DrvJoy1 + 4,	"p1 start"	},
 	A("P1 Steering",	BIT_ANALOG_REL,	&DrvAnalogPort0,"p1 x-axis"	),
-	A("P1 Throttle",	BIT_ANALOG_REL,	&DrvAnalogPort1,"p1 fire 1"	),
+	A("P1 Accelerator",	BIT_ANALOG_REL,	&DrvAnalogPort1,"p1 fire 1"	),
 	A("P1 Control Arm",	BIT_ANALOG_REL,	&DrvAnalogPort2,"p1 y-axis"	),
 	SS22_SYSTEM_INPUTS
 };
@@ -4250,7 +4250,7 @@ static struct BurnInputInfo PropcyclInputList[] = {
 	{"P1 Start",		BIT_DIGITAL,	DrvJoy1 + 8,	"p1 start"	},
 	A("P1 Stick X",		BIT_ANALOG_REL,	&DrvAnalogPort0,"p1 x-axis"	),
 	A("P1 Stick Y",		BIT_ANALOG_REL,	&DrvAnalogPort1,"p1 y-axis"	),
-	A("P1 Cycle Pedal",	BIT_ANALOG_REL,	&DrvAnalogPort2,"p1 fire 1"	),
+	A("P1 Cycle Pedal",	BIT_ANALOG_REL,	&DrvAnalogPort2,"p1 z-axis"	),
 	SS22_SYSTEM_INPUTS
 };
 
