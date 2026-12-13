@@ -1545,6 +1545,36 @@ struct BurnDriver BurnDrvHotdebut = {
 // Add Korean Translation
 //========================
 
+// Quiz de Idol! Hot Debut (Korean Translation)
+// https://cafe.naver.com/meeraasol/54
+
+static struct BurnRomInfo hotdebutkRomDesc[] = {
+	{ "1k.u23",    0x080000, 0x7ba6202f, 1 | BRF_PRG | BRF_ESS }, //  0 Sh2 Code
+	{ "2k.u22",    0x080000, 0x20edcb8c, 1 | BRF_PRG | BRF_ESS }, //  1
+
+	{ "0lk.u2",    0x400000, 0xd297bb8c, 2 | BRF_GRA },           //  2 Sprites
+	{ "0hk.u11",   0x400000, 0x2e132683, 2 | BRF_GRA },           //  3
+	{ "1lk.u3",    0x400000, 0x539bdcc5, 2 | BRF_GRA },           //  4
+	{ "1hk.u12",   0x400000, 0x60f93d4f, 2 | BRF_GRA },           //  5
+	{ "2lk.u4",    0x400000, 0x03a0dbd9, 2 | BRF_GRA },           //  6
+	{ "2hk.u13",   0x400000, 0x5bbab510, 2 | BRF_GRA },           //  7
+
+	{ "snd0.u10",  0x400000, 0xeef28aa7, 3 | BRF_SND },           //  8 Samples
+};
+
+STD_ROM_PICK(hotdebutk)
+STD_ROM_FN(hotdebutk)
+
+struct BurnDriver BurnDrvHotdebutk = {
+	"hotdebutk", "hotdebut", NULL, NULL, "2026",
+	"Quiz de Idol! Hot Debut (Korean Translation)\0", NULL, "MOSS / Psikyo", "PS4",
+	L"Quiz de Idol! Hot Debut (Korean Translation)\0\uD034\uC988 \uB370 \uC544\uC774\uB3CC! \uD56B \uB370\uBDF0 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PSIKYO, GBF_QUIZ, 0,
+	NULL, hotdebutkRomInfo, hotdebutkRomName, NULL, NULL, NULL, NULL, HotdebutInputInfo, HotdebutDIPInfo,
+	HotdebutInit, DrvExit, DrvFrame, DrvDraw, DrvScan, NULL, 0x1002,
+	320, 240, 4, 3
+};
+
 // Taisen Hot Gimmick (Korean Translation)
 // https://github.com/stPark-dev/Taisen_Hot_Gimmick_Korean
 

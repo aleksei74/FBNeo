@@ -11988,3 +11988,32 @@ struct BurnDriverD BurnDrvJockeyc = {
 	jockeycInit, DrvExit, jockeycFrame, seta1layerDraw, DrvScan, &DrvRecalc, 0x200,
 	384, 240, 4, 3
 };
+
+//========================
+// Add Korean Translation
+//========================
+
+// Athena no Hatena ?
+// https://cafe.naver.com/meeraasol/57
+
+static struct BurnRomInfo atehatekRomDesc[] = {
+	{ "fs001001k.evn",   0x080000, 0x77d86dc5, 0x01 | BRF_PRG | BRF_ESS }, //  0 68k Code
+	{ "fs001002k.odd",   0x080000, 0x997c5dbc, 0x01 | BRF_PRG | BRF_ESS }, //  1
+
+	{ "fs001003k.gfx",   0x200000, 0x76964efd, 0x03 | BRF_GRA },           //  2 Sprites
+
+	{ "fs001004.pcm",    0x100000, 0xf9344ce5, 0x06 | BRF_SND },           //  3 x1-010 Samples
+};
+
+STD_ROM_PICK(atehatek)
+STD_ROM_FN(atehatek)
+
+struct BurnDriver BurnDrvAtehatek = {
+	"atehatek", "atehate", NULL, NULL, "2026",
+	"Athena no Hatena? (Korean Translation)\0", NULL, "Athena", "Seta",
+	L"Athena no Hatena? (Korean Translation)\0\uC544\uD14C\uB098\uB294 \uC5B4\uB514\uC5D0? (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_SETA1, GBF_QUIZ, 0,
+	NULL, atehatekRomInfo, atehatekRomName, NULL, NULL, NULL, NULL, AtehateInputInfo, AtehateDIPInfo,
+	atehateInit, DrvExit, DrvFrame, setaNoLayersDraw, DrvScan, &DrvRecalc, 0x200,
+	384, 240, 4, 3
+};

@@ -29237,7 +29237,7 @@
 		<description>Yoshi: Topsy-Turvy (USA)</description>
 		<year>2005</year>
 		<manufacturer>Nintendo</manufacturer>
-		<rom name="Yoshi Topsy ‑ Turvy (U)(2005)(Nintendo).gba" size="8388608" crc="e64c265c"/>
+		<rom name="Yoshi Topsy ??Turvy (U)(2005)(Nintendo).gba" size="8388608" crc="e64c265c"/>
 		<rom name="gba_bios.bin" merge="gba_bios.bin" size="16384" crc="81977335"/>
 		<video type="raster" orientation="horizontal" width="240" height="160" aspectx="3" aspecty="2"/>
 		<driver status="good"/>

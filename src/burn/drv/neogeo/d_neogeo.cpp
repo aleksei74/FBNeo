@@ -1764,7 +1764,6 @@ static struct BurnRomInfo nam1975korRomDesc[] = {
 
 	{ "sm1.sm1",           0x20000, 0x94416d67, BRF_ESS | BRF_PRG | BRF_BIOS                        }, // 37 Z80 BIOS
 	{ "sfixk.sfix",        0x20000, 0xfaa63b67, BRF_GRA | BRF_BIOS                                  }, // 38 Text layer tiles
-	{ "000-lo.lo",         0x20000, 0x5a86cff2, BRF_ESS | BRF_BIOS                                  }, // 39 Zoom table
 };
 
 STD_ROM_PICK(nam1975kor)

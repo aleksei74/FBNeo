@@ -246,9 +246,10 @@ static const eeprom_interface cps2_eeprom_interface =
 {
 	6,		/* address bits */
 	16,		/* data bits */
-	"0110",	/*  read command */
-	"0101",	/* write command */
-	"0111",	/* erase command */
+	// The 93C46 starts at the first 1 bit and ignores leading zero clocks.
+	"*110",	/*  read command */
+	"*101",	/* write command */
+	"*111",	/* erase command */
 	0,
 	0,
 	0,

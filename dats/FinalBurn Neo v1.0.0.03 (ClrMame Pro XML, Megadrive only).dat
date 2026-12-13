@@ -16432,10 +16432,10 @@
 	</game>
 	<game name="queenreversi" sourcefile="megadrive/d_megadrive.cpp">
 		<comment>Homebrew</comment>
-		<description>Queenâ€™s Reversi (HB, v1.01)</description>
+		<description>Queen?™s Reversi (HB, v1.01)</description>
 		<year>2026</year>
 		<manufacturer>NK Soft</manufacturer>
-		<rom name="Queenâ€™s Reversi v1.01 (2026)(NK Soft).bin" size="1703936" crc="00c79e37"/>
+		<rom name="Queen?™s Reversi v1.01 (2026)(NK Soft).bin" size="1703936" crc="00c79e37"/>
 		<video type="raster" orientation="horizontal" width="320" height="224" aspectx="4" aspecty="3"/>
 		<driver status="good"/>
 	</game>

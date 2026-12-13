@@ -3492,6 +3492,42 @@ struct BurnDriver BurnDrvBlockbl = {
 // Add Korean Translation
 //========================
 
+// Capcom World (Korean Translation)
+// https://cafe.naver.com/meeraasol/55
+
+static struct BurnRomInfo CworldkRomDesc[] = {
+	{ "cw05k.bin",     0x08000, 0xe65ceb25, BRF_ESS | BRF_PRG }, //  0	Z80 #1 Program Code
+	{ "cw06k.bin",     0x20000, 0x68d7d013, BRF_ESS | BRF_PRG }, //	 1
+	{ "cw07k.bin",     0x20000, 0x9d8e6657, BRF_ESS | BRF_PRG }, //	 2
+
+	{ "cw08k.bin",     0x20000, 0xea7deb60, BRF_GRA },	     //  3	Characters
+	{ "cw09k.bin",     0x20000, 0x820f1c7e, BRF_GRA },	     //  4
+	{ "cw10k.bin",     0x20000, 0xd58be05c, BRF_GRA },	     //  5
+	{ "cw11k.bin",     0x20000, 0xa61f0195, BRF_GRA },	     //  6
+	{ "cw18k.bin",     0x20000, 0x43aeeb15, BRF_GRA },	     //  7
+	{ "cw19k.bin",     0x20000, 0xefede0ce, BRF_GRA },	     //  8
+	{ "cw20k.bin",     0x20000, 0xa73203d1, BRF_GRA },	     //  9
+	{ "cw21k.bin",     0x20000, 0xb34b1f98, BRF_GRA },	     //  10
+
+	{ "cw16k.bin",     0x20000, 0x8e81f8dc, BRF_GRA },	     //  11	Sprites
+	{ "cw17k.bin",     0x20000, 0x5ca1bcd2, BRF_GRA },	     //  12
+
+	{ "cw01.bin",      0x20000, 0xf4368f5b, BRF_SND },	     //  13	Samples
+};
+
+STD_ROM_PICK(Cworldk)
+STD_ROM_FN(Cworldk)
+
+struct BurnDriver BurnDrvCworldk = {
+	"cworldk", "cworld", NULL, NULL, "2026",
+	"Capcom World (Korean Translation)\0", NULL, "Capcom", "Miscellaneous",
+	L"Capcom World (Korean Translation)\0\uCEA1\uCF64 \uC6D4\uB4DC (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_MISC_POST90S, GBF_QUIZ, 0,
+	NULL, CworldkRomInfo, CworldkRomName, NULL, NULL, NULL, NULL, Qtono1InputInfo, NULL,
+	CworldInit, DrvExit, DrvFrame, DrvDraw, DrvScan,
+	NULL, 0x800, 384, 240, 4, 3
+};
+
 // Dokaben (Korean Translation)
 // https://cafe.naver.com/meeraasol/22
 
@@ -3521,6 +3557,42 @@ struct BurnDriver BurnDrvDokabenk = {
 	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_MISC_PRE90S, GBF_SPORTSMISC, 0,
 	NULL, DokabenkRomInfo, DokabenkRomName, NULL, NULL, NULL, NULL, PangInputInfo, NULL,
 	DokabenInit, DrvExit, DrvFrame, DrvDraw, DrvScan,
+	NULL, 0x800, 384, 240, 4, 3
+};
+
+// Adventure Quiz 2 - Hatena? no Daibouken (Korean Translation 900228)
+// https://cafe.naver.com/meeraasol/56
+
+static struct BurnRomInfo HatenakRomDesc[] = {
+	{ "q2-05k.rom",    0x08000, 0x42f72207, BRF_ESS | BRF_PRG }, //  0	Z80 #1 Program Code
+	{ "q2-06k.rom",    0x20000, 0x51bcdb77, BRF_ESS | BRF_PRG }, //	 1
+	{ "q2-07k.rom",    0x20000, 0xff94e085, BRF_ESS | BRF_PRG }, //	 2
+
+	{ "q2-08k.rom",    0x20000, 0xc48c33a5, BRF_GRA },	     //  3	Characters
+	{ "q2-09k.rom",    0x20000, 0xac9696c5, BRF_GRA },	     //  4
+	{ "q2-10k.rom",    0x20000, 0xdc45675f, BRF_GRA },	     //  5
+	{ "q2-11k.rom",    0x20000, 0xc2c7caa7, BRF_GRA },	     //  6
+	{ "q2-18k.rom",    0x20000, 0x4862a10c, BRF_GRA },	     //  7
+	{ "q2-19k.rom",    0x20000, 0x25773b17, BRF_GRA },	     //  8
+	{ "q2-20k.rom",    0x20000, 0x9c0c1389, BRF_GRA },	     //  9
+	{ "q2-21k.rom",    0x20000, 0xab6fdfa0, BRF_GRA },	     //  10
+
+	{ "q2-16k.rom",    0x20000, 0xec5c5a17, BRF_GRA },	     //  11	Sprites
+	{ "q2-17k.rom",    0x20000, 0xce676e40, BRF_GRA },	     //  12
+
+	{ "q2-01.rom",     0x20000, 0x149e7a89, BRF_SND },	     //  13	Samples
+};
+
+STD_ROM_PICK(Hatenak)
+STD_ROM_FN(Hatenak)
+
+struct BurnDriver BurnDrvHatenak = {
+	"hatenak", "hatena", NULL, NULL, "2026",
+	"Adventure Quiz 2 - Hatena? no Daibouken (Korean Translation 900228)\0", NULL, "Capcom", "Miscellaneous",
+	L"Adventure Quiz 2 - Hatena? no Daibouken (Korean Translation 900228)\0\uC5B4\uB4DC\uBCA4\uCC98 \uD034\uC988 2 - \uD558\uD14C\uB098? \uC758 \uB300\uBAA8\uD5D8 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED 900228)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_MISC_POST90S, GBF_QUIZ, 0,
+	NULL, HatenakRomInfo, HatenakRomName, NULL, NULL, NULL, NULL, Qtono1InputInfo, NULL,
+	HatenaInit, DrvExit, DrvFrame, DrvDraw, DrvScan,
 	NULL, 0x800, 384, 240, 4, 3
 };
 
