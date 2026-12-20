@@ -1180,7 +1180,7 @@ STD_ROM_FN(deathsml)
 struct BurnDriver BurnDrvDeathsml = {
 	"deathsml", NULL, NULL, NULL, "2007",
 	"Deathsmiles (Japan, 2007/10/09 MASTER VER)\0", NULL, "Cave (AMI license)", "CA017",
-	L"Deathsmiles\0\uc730\ub930\ub930\ua430\ueb30\uba30 (Japan, 2007/10/09 MASTER VER)\0", NULL, NULL, NULL,
+	L"Deathsmiles (Japan, 2007/10/09 MASTER VER)\0\u30C7\u30B9\u30B9\u30DE\u30A4\u30EB\u30BA (Japan, 2007/10/09 MASTER VER)\0", NULL, NULL, NULL,
 	BDF_GAME_WORKING | BDF_HISCORE_SUPPORTED, 2, HARDWARE_CAVE_CV1000, GBF_HORSHOOT, 0,
 	NULL, deathsmlRomInfo, deathsmlRomName, NULL, NULL, NULL, NULL, Cv1kInputInfo, Cv1kDIPInfo,
 	DrvInit, DrvExit, DrvFrame, DrvDraw, DrvScan, &DrvRecalc, 0x10000,

@@ -31096,7 +31096,7 @@ struct BurnDriver BurnDrvNam1975k = {
 	"nam1975k", "nam1975", "neogeo", NULL, "2026",
 	"NAM-1975 (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
 	L"NAM-1975 (Korean Translation)\0\uB0A8-1975 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_HISCORE_SUPPORTED | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SHOOT, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SHOOT, 0,
 	NULL, nam1975kRomInfo, nam1975kRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, nam1975kDIPInfo,
 	Nam1975Init, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 320, 224, 4, 3
@@ -31269,8 +31269,41 @@ struct BurnDriver BurnDrvCyberlipk = {
 	"cyberlipk", "cyberlip", "neogeo", NULL, "2026",
 	"Cyber-Lip (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
 	L"Cyber-Lip (Korean Translation)\0\uC0AC\uC774\uBC84-\uB9BD (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
 	NULL, cyberlipkRomInfo, cyberlipkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
+	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
+	0x1000, 304, 224, 4, 3
+};
+
+// The Super Spy (Korean Translation)
+
+static struct BurnRomInfo superspykRomDesc[] = {
+	{ "011-p1k.p1",   0x080000, 0x98250141, 1 | BRF_ESS | BRF_PRG }, //  0 68K code 		/ MB834200
+	{ "sp2k.p2",      0x020000, 0x5cf55425, 1 | BRF_ESS | BRF_PRG }, //  1 					/ TC531024
+
+	{ "011-s1k.s1",   0x020000, 0x53509873, 2 | BRF_GRA },           //  2 Text layer tiles / MB831000
+
+	{ "011-c1.c1",    0x100000, 0xcae7be57, 3 | BRF_GRA },           //  3 Sprite data 		/ MB838200
+	{ "011-c2.c2",    0x100000, 0x9e29d986, 3 | BRF_GRA },           //  4 					/ MB838200
+	{ "011-c3k.c3",   0x100000, 0xb8c3138a, 3 | BRF_GRA },           //  5 					/ MB838200
+	{ "011-c4k.c4",   0x100000, 0xebdc6306, 3 | BRF_GRA },           //  6 					/ MB838200
+
+	{ "011-m1.m1",    0x040000, 0xca661f1b, 4 | BRF_ESS | BRF_PRG }, //  7 Z80 code 		/ MB832000
+
+	{ "011-v11.v11",  0x100000, 0x5c674d5c, 5 | BRF_SND },           //  8 Sound data 		/ MB838000
+	{ "011-v12.v12",  0x080000, 0x9f513d5a, 5 | BRF_SND },           //  9 					/ MB834000
+	{ "011-v21.v21",  0x080000, 0x426cd040, 6 | BRF_SND },           // 10 					/ MB834000
+};
+
+STDROMPICKEXT(superspyk, superspyk, neogeo)
+STD_ROM_FN(superspyk)
+
+struct BurnDriver BurnDrvSuperspyk = {
+	"superspyk", "superspy", "neogeo", NULL, "2026",
+	"The Super Spy (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
+	L"The Super Spy (Korean Translation)\0\uB354 \uC288\uD37C \uC2A4\uD30C\uC774 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SCRFIGHT, 0,
+	NULL, superspykRomInfo, superspykRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
 };
@@ -31301,7 +31334,7 @@ struct BurnDriver BurnDrvKotmk = {
 	"kotmk", "kotm", "neogeo", NULL, "2026",
 	"King of the Monsters (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
 	L"King of the Monsters (Korean Translation)\0\\uD0B9 \uC624\uBE0C \uB354 \uBAAC\uC2A4\uD130\uC988 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SCRFIGHT, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SCRFIGHT, 0,
 	NULL, kotmkRomInfo, kotmkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
@@ -31333,7 +31366,7 @@ struct BurnDriver BurnDrvSengokuk = {
 	"sengokuk", "sengoku", "neogeo", NULL, "2026",
 	"Sengoku / Sengoku Denshou (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
 	L"Sengoku / Sengoku Denshou (Korean Translation)\0\uC13C\uACE0\uCFE0 / \uC804\uAD6D\uC804\uC2B9 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SCRFIGHT, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SCRFIGHT, 0,
 	NULL, sengokukRomInfo, sengokukRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 320, 224, 4, 3
@@ -31364,7 +31397,7 @@ struct BurnDriver BurnDrvBjourneyk = {
 	"bjourneyk", "bjourney", "neogeo", NULL, "2026",
 	"Blue's Journey / Raguy (Korean Translation)\0", NULL, "Alpha Denshi Co.", "Neo Geo MVS",
 	L"Blue's Journey / Raguy (Korean Translation)\0\uBE14\uB8E8\uC758 \uBAA8\uD5D8 / \uB77C\uAE30 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_PLATFORM, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_PLATFORM, 0,
 	NULL, bjourneykRomInfo, bjourneykRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette, 0x1000,
 	320, 224, 4, 3
@@ -31523,6 +31556,37 @@ struct BurnDriver BurnDrvKotm2k = {
 	NULL, kotm2kRomInfo, kotm2kRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
+};
+
+// Quiz Meitantei Neo & Geo - Quiz Daisousa Sen part 2 (Korean Translation)
+
+static struct BurnRomInfo quizdai2kRomDesc[] = {
+	{ "042-p1k.p1",   0x100000, 0x65a39b41, 1 | BRF_ESS | BRF_PRG }, //  0 68K code 		/ TC538200
+
+	{ "042-s1k.s1",   0x020000, 0x4bae680c, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
+
+	{ "042-c1k.c1",   0x100000, 0xeb30d236, 3 | BRF_GRA },           //  2 Sprite data 		/ TC538200
+	{ "042-c2k.c2",   0x100000, 0x9d52f7b4, 3 | BRF_GRA },           //  3 					/ TC538200
+	{ "042-c3.c3",    0x080000, 0xbcd4a518, 3 | BRF_GRA },           //  4 					/ TC534200
+	{ "042-c4.c4",    0x080000, 0xd602219b, 3 | BRF_GRA },           //  5 					/ TC534200
+
+	{ "042-m1.m1",    0x020000, 0xbb19995d, 4 | BRF_ESS | BRF_PRG }, //  6 Z80 code 		/ TC531001
+
+	{ "042-v1.v1",    0x100000, 0xaf7f8247, 5 | BRF_SND },           //  7 Sound data 		/ TC538200
+	{ "042-v2.v2",    0x100000, 0xc6474b59, 5 | BRF_SND },           //  8 					/ TC538200
+};
+
+STDROMPICKEXT(quizdai2k, quizdai2k, neogeo)
+STD_ROM_FN(quizdai2k)
+
+struct BurnDriver BurnDrvQuizdai2k = {
+	"quizdai2k", "quizdai2", "neogeo", NULL, "2026",
+	"Quiz Meitantei Neo & Geo - Quiz Daisousa Sen part 2 (Korean Translation)\0", NULL, "SNK", "Neo Geo MVS",
+	L"Quiz Meitantei Neo & Geo - Quiz Daisousa Sen part 2 (Korean Translation)\0\uD034\uC988 \uBA85\uD0D0\uC815 \uB124\uC624 & \uC9C0\uC624: \uD034\uC988 \uB300\uC218\uC0AC\uC120 \uD30C\uD2B8 2 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_QUIZ, 0,
+	NULL, quizdai2kRomInfo, quizdai2kRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
+	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
+	0x1000, 320, 224, 4, 3
 };
 
 // Art of Fighting (Korean Translation)
@@ -32037,6 +32101,38 @@ struct BurnDriver BurnDrvWjammersk = {
 	L"Windjammers / Flying Power Disc (Korean Translation)\0\uC708\uB4DC\uC7AC\uBA38\uC988 / \uD50C\uB77C\uC789 \uD30C\uC6CC \uB514\uC2A4\uD06C (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
 	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_SPORTSMISC, 0,
 	NULL, wjammerskRomInfo, wjammerskRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
+	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
+	0x1000, 304, 224, 4, 3
+};
+
+// Karnov's Revenge / Fighter's History Dynamite (Korean Translation)
+
+static struct BurnRomInfo karnovrkRomDesc[] = {
+	{ "066-p1k.p1",   0x100000, 0x14d0b73b, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ TC538200
+
+	{ "066-s1k.s1",   0x020000, 0x09a28359, 2 | BRF_GRA },           //  1 Text layer tiles / TC531000
+
+	{ "066-c1k.c1",   0x200000, 0x0be23a94, 3 | BRF_GRA },           //  2 Sprite data		/ TC5316200
+	{ "066-c2k.c2",   0x200000, 0x1529abd5, 3 | BRF_GRA },           //  3 					/ TC5316200
+	{ "066-c3k.c3",   0x200000, 0xdfc3a3c6, 3 | BRF_GRA },           //  4 					/ TC5316200
+	{ "066-c4k.c4",   0x200000, 0x7d60e7f2, 3 | BRF_GRA },           //  5 					/ TC5316200
+	{ "066-c5.c5",    0x200000, 0x9a28785d, 3 | BRF_GRA },           //  6 					/ TC5316200
+	{ "066-c6.c6",    0x200000, 0xc15c01ed, 3 | BRF_GRA },           //  7 					/ TC5316200
+
+	{ "066-m1.m1",    0x020000, 0x030beae4, 4 | BRF_ESS | BRF_PRG }, //  8 Z80 code			/ TC531001
+
+	{ "066-v1.v1",    0x200000, 0x0b7ea37a, 5 | BRF_SND },           //  9 Sound data		/ TC5316200
+};
+
+STDROMPICKEXT(karnovrk, karnovrk, neogeo)
+STD_ROM_FN(karnovrk)
+
+struct BurnDriver BurnDrvKarnovrk = {
+	"karnovrk", "karnovr", "neogeo", NULL, "2026",
+	"Karnov's Revenge / Fighter's History Dynamite (Korean Translation)\0", NULL, "Data East Corporation", "Neo Geo MVS",
+	L"Karnov's Revenge / Fighter's History Dynamite (Korean Translation)\0\uCE74\uB974\uB178\uBE0C\uC2A4 \uB9AC\uBCA4\uC9C0 / \uD30C\uC774\uD130\uC988 \uD788\uC2A4\uD1A0\uB9AC \uB2E4\uC774\uB108\uB9C8\uC774\uD2B8 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_VSFIGHT, 0,
+	NULL, karnovrkRomInfo, karnovrkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
 };
@@ -32696,6 +32792,37 @@ struct BurnDriver BurnDrvPuzzledpk = {
 	0x1000, 304, 224, 4, 3
 };
 
+// Chibi Maruko-chan: Maruko Deluxe Quiz (Korean Translation)
+
+static struct BurnRomInfo marukodqkRomDesc[] = {
+	{ "206-p1k.p1",   0x100000, 0xa6ad0094, 1 | BRF_ESS | BRF_PRG }, //  0 68K code			/ mask rom TC538200
+
+	{ "206-s1.s1",    0x020000, 0xf0b68780, 2 | BRF_GRA },           //  1 Text layer tiles / mask rom TC531000
+
+	{ "206-c1k.c1",   0x400000, 0xcf4b3722, 3 | BRF_GRA },           //  2 Sprite data		/ mask rom TC5332205
+	{ "206-c2k.c2",   0x400000, 0xac779d04, 3 | BRF_GRA },           //  3 					/ mask rom TC5332205
+	{ "206-c3k.c3",   0x100000, 0xc8ea2794, 3 | BRF_GRA },           //  4 					/ mask rom TC538200
+	{ "206-c4k.c4",   0x100000, 0xe9ec9868, 3 | BRF_GRA },           //  5 					/ mask rom TC538200
+
+	{ "206-m1.m1",    0x020000, 0x0e22902e, 4 | BRF_ESS | BRF_PRG }, //  6 Z80 code			/ mask rom TC531001
+
+	{ "206-v1.v1",    0x200000, 0x5385eca8, 5 | BRF_SND },           //  7 Sound data		/ mask rom TC5316200
+	{ "206-v2.v2",    0x200000, 0xf8c55404, 5 | BRF_SND },           //  8 					/ mask rom TC5316200
+};
+
+STDROMPICKEXT(marukodqk, marukodqk, neogeo)
+STD_ROM_FN(marukodqk)
+
+struct BurnDriver BurnDrvMarukodqk = {
+	"marukodqk", "marukodq", "neogeo", NULL, "2026",
+	"Chibi Maruko-chan: Maruko Deluxe Quiz (Korean Translation)\0", NULL, "Takara", "Neo Geo MVS",
+	L"Chibi Maruko-chan: Maruko Deluxe Quiz (Korean Translation)\0\uB9C8\uB8E8\uCF54\uB294 \uC544\uD649\uC0B4: \uB9C8\uB8E8\uCF54 \uB514\uB7ED\uC2A4 \uD034\uC988 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_QUIZ, 0,
+	NULL, marukodqkRomInfo, marukodqkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
+	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
+	0x1000, 304, 224, 4, 3
+};
+
 // The King of Fighters '96 (Korean Translation)
 
 static struct BurnRomInfo kof96krRomDesc[] = {
@@ -33146,7 +33273,7 @@ struct BurnDriver BurnDrvShocktrok = {
 	"shocktrok", "shocktro", "neogeo", NULL, "2026",
 	"Shock Troopers (set 1, Korean Translation)\0", NULL, "Saurus", "Neo Geo MVS",
 	L"Shock Troopers (set 1, Korean Translation)\0\uC1FC\uD06C \uD2B8\uB8E8\uD37C\uC2A4 (\uC138\uD2B8 1, \uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
 	NULL, shocktrokRomInfo, shocktrokRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
@@ -33182,7 +33309,7 @@ struct BurnDriver BurnDrvShocktroak = {
 	"shocktroak", "shocktro", "neogeo", NULL, "2026",
 	"Shock Troopers (set 2, Korean Translation)\0", NULL, "Saurus", "Neo Geo MVS",
 	L"Shock Troopers (set 2, Korean Translation)\0\uC1FC\uD06C \uD2B8\uB8E8\uD37C\uC2A4 (\uC138\uD2B8 2, \uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, 0,
 	NULL, shocktroakRomInfo, shocktroakRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
@@ -33286,7 +33413,7 @@ struct BurnDriver BurnDrvMSlug2uh = {
 	"mslug2uh", "mslug2", "neogeo", NULL, "2024",
 	"Metal Slug 2 - Super Vehicle-001/II (AES Uncensored Hack)\0", NULL, "SNK", "Neo Geo MVS",
 	NULL, NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, FBF_MSLUG,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, FBF_MSLUG,
 	NULL, mslug2uhRomInfo, mslug2uhRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	NeoInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
@@ -33561,7 +33688,7 @@ struct BurnDriver BurnDrvMSlugxuh = {
 	"mslugxuh", "mslugx", "neogeo", NULL, "2024",
 	"Metal Slug X - Super Vehicle-001 (AES Uncensored Hack)\0", NULL, "SNK", "Neo Geo MVS",
 	NULL, NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, FBF_MSLUG,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO, GBF_RUNGUN, FBF_MSLUG,
 	NULL, mslugxuhRomInfo, mslugxuhRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	mslugxInit, NeoExit, NeoFrame, NeoRender, mslugxScan, &NeoRecalcPalette,
 	0x1000, 304, 224, 4, 3
@@ -33909,6 +34036,39 @@ struct BurnDriver BurnDrvMslug4uh = {
 	0x1000, 304, 224, 4, 3
 };
 
+// Rage of the Dragons (Korean Translation)
+
+static struct BurnRomInfo rotdkRomDesc[] = {
+	{ "264-p1k.p1",   0x800000, 0x88ac803b, 1 | BRF_ESS | BRF_PRG }, //  0 68K code
+
+	{ "264-c1k.c1",   0x800000, 0xf07aa5ca, 3 | BRF_GRA },           //  1 Sprite data
+	{ "264-c2k.c2",   0x800000, 0x9912505a, 3 | BRF_GRA },           //  2
+	{ "264-c3k.c3",   0x800000, 0xed61ac36, 3 | BRF_GRA },           //  3
+	{ "264-c4k.c4",   0x800000, 0xfaf17e83, 3 | BRF_GRA },           //  4
+	{ "264-c5k.c5",   0x800000, 0x96b6666d, 3 | BRF_GRA },           //  5
+	{ "264-c6k.c6",   0x800000, 0x9d74a1f9, 3 | BRF_GRA },           //  6
+	{ "264-c7k.c7",   0x800000, 0xbf3dc892, 3 | BRF_GRA },           //  7
+	{ "264-c8k.c8",   0x800000, 0x903f618f, 3 | BRF_GRA },           //  8
+
+	{ "264-m1.m1",    0x020000, 0x4dbd7b43, 4 | BRF_ESS | BRF_PRG }, //  9 Z80 code
+
+	{ "264-v1.v1",    0x800000, 0xfa005812, 5 | BRF_SND },           // 10 Sound data
+	{ "264-v2.v2",    0x800000, 0xc3dc8bf0, 5 | BRF_SND },           // 11
+};
+
+STDROMPICKEXT(rotdk, rotdk, neogeo)
+STD_ROM_FN(rotdk)
+
+struct BurnDriver BurnDrvRotdk = {
+	"rotdk", "rotd", "neogeo", NULL, "2026",
+	"Rage of the Dragons (Korean Translation)\0", NULL, "Evoga / Playmore", "Neo Geo MVS",
+	L"Rage of the Dragons (Korean Translation)\0\uB808\uC774\uC9C0 \uC624\uBE0C \uB354 \uB4DC\uB798\uACE4 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO | HARDWARE_SNK_CMC50 | HARDWARE_SNK_ENCRYPTED_M1, GBF_VSFIGHT, 0,
+	NULL, rotdkRomInfo, rotdkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
+	rotdInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
+	0x1000, 320, 224, 4, 3
+};
+
 // The King of Fighters 2002 (AES Uncensored Hack)
 
 static struct BurnRomInfo kof2k2uhRomDesc[] = {
@@ -33971,7 +34131,7 @@ struct BurnDriver BurnDrvMatrimk = {
 	"matrimk", "matrim", "neogeo", NULL, "2026",
 	"Matrimelee / Shin Gouketsuji Ichizoku Toukon (Korean Translation)\0", NULL, "Noise Factory / Atlus", "Neo Geo MVS",
 	L"Matrimelee / Shin Gouketsuji Ichizoku Toukon (Korean Translation)\0\uB9E4\uD2B8\uB9AC\uBC00\uB9AC / \uC2E0 \uD638\uD608\uC0AC\uC77C\uC871 \uD22C\uD63C (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO | HARDWARE_SNK_CMC50 | HARDWARE_SNK_ALTERNATE_TEXT | HARDWARE_SNK_ENCRYPTED_M1, GBF_VSFIGHT, FBF_PWRINST,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK, 2, HARDWARE_PREFIX_CARTRIDGE | HARDWARE_SNK_NEOGEO | HARDWARE_SNK_CMC50 | HARDWARE_SNK_ALTERNATE_TEXT | HARDWARE_SNK_ENCRYPTED_M1, GBF_VSFIGHT, FBF_PWRINST,
 	NULL, matrimkRomInfo, matrimkRomName, NULL, NULL, NULL, NULL, neogeoInputInfo, neogeoDIPInfo,
 	matrimInit, NeoExit, NeoFrame, NeoRender, NeoScan, &NeoRecalcPalette,
 	0x1000, 320, 224, 4, 3

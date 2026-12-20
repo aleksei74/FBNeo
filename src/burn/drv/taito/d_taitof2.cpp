@@ -8055,7 +8055,7 @@ static INT32 DeadconxInit()
 
 	if (TaitoLoadRoms(1)) return 1;
 
-	if (!strcmp(BurnDrvGetTextA(DRV_NAME), "deadconxj")) {
+	if ((!strcmp(BurnDrvGetTextA(DRV_NAME), "deadconxj")) || (!strcmp(BurnDrvGetTextA(DRV_NAME), "deadconxk"))) {
 		TC0480SCPInit(TaitoNumChar, 3, 0x34, -5, -1, 0, 26);
 	} else {
 		TC0480SCPInit(TaitoNumChar, 3, 0x1e, 8, -1, 0, 0);

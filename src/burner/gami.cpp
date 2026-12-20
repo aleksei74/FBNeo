@@ -541,8 +541,9 @@ static void GameInpInitMacros()
 				if (_stricmp(" Left", bii.szName + 2) == 0) pArrow[2] = bii.pVal;
 				if (_stricmp(" Right", bii.szName + 2) == 0) pArrow[3] = bii.pVal;
 
+				// Diagonal Macros
 				if ((SETS_VS) && pArrow[0] && pArrow[1] && pArrow[2] && pArrow[3]) {
-					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "¨I");
+					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "Up + Left");
 					pgi->nInput = GIT_MACRO_AUTO;
 					pgi->nType = BIT_DIGITAL;
 					pgi->Macro.nMode = 0;
@@ -553,7 +554,7 @@ static void GameInpInitMacros()
 					nMacroCount++;
 					pgi++;
 
-					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "¨J");
+					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "Up + Right");
 					pgi->nInput = GIT_MACRO_AUTO;
 					pgi->nType = BIT_DIGITAL;
 					pgi->Macro.nMode = 0;
@@ -564,7 +565,7 @@ static void GameInpInitMacros()
 					nMacroCount++;
 					pgi++;
 
-					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "¨L");
+					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "Down + Left");
 					pgi->nInput = GIT_MACRO_AUTO;
 					pgi->nType = BIT_DIGITAL;
 					pgi->Macro.nMode = 0;
@@ -575,7 +576,7 @@ static void GameInpInitMacros()
 					nMacroCount++;
 					pgi++;
 
-					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "¨K");
+					sprintf(pgi->Macro.szName, "P%d %s", nPlayer + 1, "Down + Right");
 					pgi->nInput = GIT_MACRO_AUTO;
 					pgi->nType = BIT_DIGITAL;
 					pgi->Macro.nMode = 0;
@@ -1136,13 +1137,13 @@ static void GameInpInitMacros()
 
 	// LUA Hotkeys
 	for (int hotkey_num = 0; lua_hotkeys[hotkey_num] != NULL; hotkey_num++) {
-		char hotkey_name[40];
+		char hotkey_name[33] = { 0, };
 		sprintf(hotkey_name, "Lua Hotkey %d", (hotkey_num + 1));
 		pgi->nInput = GIT_MACRO_AUTO;
 		pgi->nType = BIT_DIGITAL;
 		pgi->Macro.nMode = 0;
 		pgi->Macro.nSysMacro = 1;
-		sprintf(pgi->Macro.szName, hotkey_name);
+		strcpy(pgi->Macro.szName, hotkey_name);
 		pgi->Macro.pVal[0] = lua_hotkeys[hotkey_num];
 		pgi->Macro.nVal[0] = 1;
 		nMacroCount++;
@@ -2192,6 +2193,7 @@ tIniStruct gamehw_cfg[] = {
 	{_T("Fairchild Channel F hardware"),_T("config/presets/channelf.ini"),	true,	{ HARDWARE_CHANNELF, 0 },			"\t\t\t<item list=\"channelf\" name=\""		},
 	{_T("Bally Astrocade hardware"),	_T("config/presets/astrocade.ini"),	true,	{ HARDWARE_ASTROHOME, 0 },			"\t\t\t<item list=\"astrocade\" name=\""	},
 	{_T("Atari 2600 hardware"),			_T("config/presets/atari2600.ini"),	true,	{ HARDWARE_ATARI2600, 0 },			"\t\t\t<item list=\"atari_2600\" name=\""	},
+	{_T("PSX hardware"),				_T("config/presets/psx.ini"),		true,	{ HARDWARE_SONY_PSX_CONSOLE, 0 },	"\t\t\t<item list=\"psx\" name=\""	},
 	{_T("\0"), _T("\0"), false, { 0 }, "" } // END of list
 };
 

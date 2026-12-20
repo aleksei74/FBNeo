@@ -9425,7 +9425,7 @@ static struct BurnRomInfo psychoskRomDesc[] = {
 
 	{ "ps1k.5b",		0x10000, 0x1d76f3f1, 15 | BRF_SND },	      // 25 Samples
 	{ "ps2k.5c",		0x10000, 0x248c7c3a, 15 | BRF_SND },	      // 26
-	{ "ps3k.5d",		0x10000, 0x93f00dc7, 15 | BRF_SND },	      // 27
+	{ "ps3k.5d",		0x10000, 0x55d9d9e9, 15 | BRF_SND },	      // 27
 	{ "ps4k.5f",		0x10000, 0x332189e3, 15 | BRF_SND },	      // 28
 };
 
@@ -9435,8 +9435,8 @@ STD_ROM_FN(psychosk)
 struct BurnDriver BurnDrvPsychosk = {
 	"psychosk", "psychos", NULL, NULL, "2026",
 	"Psycho Soldier (Korean Translation)\0", NULL, "SNK", "Miscellaneous",
-	L"Psycho Soldier (Korean Translation)\0Psycho Soldier (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE | BDF_HISCORE_SUPPORTED, 2, HARDWARE_MISC_PRE90S, GBF_SCRFIGHT, 0,
+	L"Psycho Soldier (Korean Translation)\0\uC0AC\uC774\uCF54 \uC194\uC800 (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_MISC_PRE90S, GBF_SCRFIGHT, 0,
 	NULL, psychoskRomInfo, psychoskRomName, NULL, NULL, NULL, NULL, PsychosInputInfo, PsychosDIPInfo,
 	PsychosInit, DrvExit, GwarFrame, GwarDraw, DrvScan, &DrvRecalc, 0x400,
 	400, 224, 4, 3

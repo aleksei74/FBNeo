@@ -176,7 +176,9 @@ static const char* multi_language_strings[MAX_LANGUAGES][NUM_STRING] = {
 		"PGM2 slot P%c: default + %u file(s)",
 		"Memory Card Filenames start with ",
 		"_pN_ and end with .pg2 or .bin",
-		"You are trying to run FBNeo in Neo-Geo CD emulation mode.\nBut the file you are trying to load is neither a .cue nor a .ccd."
+		"You are trying to run FBNeo in Neo-Geo CD emulation mode.\nBut the file you are trying to load is neither a .cue nor a .ccd.",
+		"Enable recompiler framework",
+		"Enable dynarec(s) when available. Not as thoroughly tested as interpreters, use at your own risk."
 	},
 	{	// Simplified Chinese
 		"\u5c3d\u53ef\u80fd\u4f7f\u7528 32 \u4f4d\u8272\u6df1",
@@ -349,7 +351,9 @@ static const char* multi_language_strings[MAX_LANGUAGES][NUM_STRING] = {
 		"PGM2 \u63d2\u69fd P%c: \u9ed8\u8ba4\u5361 + %u \u4e2a\u6587\u4ef6",
 		"\u5b58\u50a8\u5361\u6587\u4ef6\u540d\u4ee5 '",
 		"_p\u73a9\u5bb6\u7f16\u53f7_' \u5f00\u5934\uff0c\u4ee5 '.pg2' \u6216 '.bin' \u7ed3\u5c3e",
-		"\u4f60\u6b63\u5728\u5c1d\u8bd5\u4ee5 Neo-Geo CD \u6a21\u62df\u6a21\u5f0f\u8fd0\u884c FBNeo\u3002\u4f46\u4f60\u5c1d\u8bd5\u52a0\u8f7d\u7684\u6587\u4ef6\u65e2\u4e0d\u662f .cue \u4e5f\u4e0d\u662f .ccd\u3002"
+		"\u4f60\u6b63\u5728\u5c1d\u8bd5\u4ee5 Neo-Geo CD \u6a21\u62df\u6a21\u5f0f\u8fd0\u884c FBNeo\u3002\u4f46\u4f60\u5c1d\u8bd5\u52a0\u8f7d\u7684\u6587\u4ef6\u65e2\u4e0d\u662f .cue \u4e5f\u4e0d\u662f .ccd\u3002",
+		"Enable recompiler framework",
+		"Enable dynarec(s) when available. Not as thoroughly tested as interpreters, use at your own risk."
 	},
 	{	// Traditional Chinese
 		"\u76e1\u53ef\u80fd\u4f7f\u7528 32 \u4f4d\u8272\u6df1",
@@ -522,7 +526,9 @@ static const char* multi_language_strings[MAX_LANGUAGES][NUM_STRING] = {
 		"PGM2 \u63d2\u69fd P%c: \u9810\u8a2d\u5361 + %u \u500b\u6a94\u6848",
 		"\u5132\u5b58\u5361\u6a94\u6848\u540d\u7a31\u4ee5 '",
 		"_p\u73a9\u5bb6\u7de8\u865f_' \u958b\u982d\uff0c\u4e26\u4ee5 '.pg2' \u6216 '.bin' \u7d50\u5c3e",
-		"\u4f60\u6b63\u5728\u5617\u8a66\u4ee5 Neo-Geo CD \u6a21\u64ec\u6a21\u5f0f\u904b\u884c FBNeo\u3002\u4f46\u4f60\u5617\u8a66\u8f09\u5165\u7684\u6a94\u6848\u65e2\u4e0d\u662f .cue \u4e5f\u4e0d\u662f .ccd\u3002"
+		"\u4f60\u6b63\u5728\u5617\u8a66\u4ee5 Neo-Geo CD \u6a21\u64ec\u6a21\u5f0f\u904b\u884c FBNeo\u3002\u4f46\u4f60\u5617\u8a66\u8f09\u5165\u7684\u6a94\u6848\u65e2\u4e0d\u662f .cue \u4e5f\u4e0d\u662f .ccd\u3002",
+		"Enable recompiler framework",
+		"Enable dynarec(s) when available. Not as thoroughly tested as interpreters."
 	},
 	{	// Japanese
 		"Use 32-bits color depth when available",
@@ -695,7 +701,9 @@ static const char* multi_language_strings[MAX_LANGUAGES][NUM_STRING] = {
 		"PGM2 slot P%c: default + %u file(s)",
 		"Memory Card Filenames start with ",
 		"_pN_ and end with .pg2 or .bin",
-		"You are trying to run FBNeo in Neo-Geo CD emulation mode.\nBut the file you are trying to load is neither a .cue nor a .ccd."
+		"You are trying to run FBNeo in Neo-Geo CD emulation mode.\nBut the file you are trying to load is neither a .cue nor a .ccd.",
+		"Enable recompiler framework",
+		"Enable dynarec(s) when available. Not as thoroughly tested as interpreters, use at your own risk."
 	},
 	{	// Korean
 		"\uAC00\uB2A5\uD55C \uACBD\uC6B0 32\uBE44\uD2B8 \uC0C9\uC0C1\uC744 \uC0AC\uC6A9",
@@ -868,7 +876,9 @@ static const char* multi_language_strings[MAX_LANGUAGES][NUM_STRING] = {
 		"PGM2 \uC2AC\uB86F P%c: \uAE30\uBCF8 + %u \uD30C\uC77C",
 		"\uBA54\uBAA8\uB9AC \uCE74\uB4DC\uC758 \uD30C\uC77C \uC774\uB984\uC740 ",
 		"_pN_ \uC73C\uB85C \uC2DC\uC791\uD558\uACE0 .pg2 \uB610\uB294 .bin \uC73C\uB85C \uB05D\uB0A9\uB2C8\uB2E4.",
-		"FBNeo \uB97C \uB124\uC624\uC9C0\uC624 CD \uC5D0\uBBAC\uB808\uC774\uC158 \uBAA8\uB4DC\uB85C \uC2E4\uD589\uD558\uB824\uACE0 \uD569\uB2C8\uB2E4. \uD558\uC9C0\uB9CC \uBD88\uB7EC\uC624\uB824\uB294 \uD30C\uC77C\uC740 .cue \uB610\uB294 .ccd \uD615\uC2DD\uC774 \uC544\uB2D9\uB2C8\uB2E4."
+		"FBNeo \uB97C \uB124\uC624\uC9C0\uC624 CD \uC5D0\uBBAC\uB808\uC774\uC158 \uBAA8\uB4DC\uB85C \uC2E4\uD589\uD558\uB824\uACE0 \uD569\uB2C8\uB2E4. \uD558\uC9C0\uB9CC \uBD88\uB7EC\uC624\uB824\uB294 \uD30C\uC77C\uC740 .cue \uB610\uB294 .ccd \uD615\uC2DD\uC774 \uC544\uB2D9\uB2C8\uB2E4.",
+		"\uC7AC\uCEF4\uD30C\uC77C\uB7EC \uD504\uB808\uC784\uC6CC\uD06C \uD65C\uC131\uD654",
+		"\uC0AC\uC6A9 \uAC00\uB2A5\uD55C\uACBD\uC6B0 dynarec\uC744 \uD65C\uC131\uD654\uD558\uC2ED\uC2DC\uC624. \uC778\uD130\uD504\uB9AC\uD130\uB9CC\uD07C \uD14C\uC2A4\uD2B8\uB418\uC9C0 \uC54A\uC558\uC73C\uBBC0\uB85C, \uC0AC\uC6A9 \uC2DC \uBC1C\uC0DD\uD558\uB294 \uBB38\uC81C\uB294 \uBCF8\uC778\uC758 \uCC45\uC784\uC785\uB2C8\uB2E4."
 	}
 };
 

@@ -1,3 +1,5 @@
+// FinalBurn Neo - PlayStation Geometry Transformation Engine (COP2)
+// Port of the MAME GTE emulator.
 // license:BSD-3-Clause
 // copyright-holders:smf
 /*
@@ -7,40 +9,140 @@
  *
  */
 
-#include "psx_gte.h"
+#include "psx_internal.h"
 
-#if 0
-#include <cstdarg>
+#include <stdint.h>
 
-void ATTR_PRINTF(2,3) GTELOG( uint32_t pc, const char *a, ...)
+// little endian host layout, same member names as MAME's PAIR
+typedef union {
+	struct { UINT8 l, h, h2, h3; } b;
+	struct { UINT16 l, h; } w;
+	struct { INT16 l, h; } sw;
+	UINT32 d;
+	INT32 sd;
+} gte_pair;
+
+static inline int64_t gte_sext44(int64_t v)
 {
-	va_list va;
-	char s_text[ 1024 ];
-	va_start( va, a );
-	vsprintf( s_text, a, va );
-	va_end( va );
-	logerror( "%08x: GTE: %s\n", pc, s_text );
+	return (int64_t)((uint64_t)v << 20) >> 20;
 }
-#else
-static inline void GTELOG(UINT32, const char *, ...) {}
-#endif
 
-static inline INT32 count_leading_zeros_32(UINT32 data)
+static inline int gte_clz32(uint32_t v)
 {
-	INT32 count = 0;
+	int n = 0;
+	if (v == 0) return 32;
+	while (!(v & 0x80000000)) { v <<= 1; n++; }
+	return n;
+}
 
-	for (INT32 bit = 31; bit >= 0; bit--) {
-		if (data & (1U << bit)) break;
-		count++;
+static inline int gte_clz16(uint16_t v)
+{
+	int n = 0;
+	if (v == 0) return 16;
+	while (!(v & 0x8000)) { v <<= 1; n++; }
+	return n;
+}
+
+#define ATTR_PRINTF(a,b)
+static inline void GTELOG( uint32_t , const char *, ...) {}
+
+#define GTE_SF( op ) ( ( op >> 19 ) & 1 )
+#define GTE_MX( op ) ( ( op >> 17 ) & 3 )
+#define GTE_V( op ) ( ( op >> 15 ) & 3 )
+#define GTE_CV( op ) ( ( op >> 13 ) & 3 )
+#define GTE_LM( op ) ( ( op >> 10 ) & 1 )
+#define GTE_FUNCT( op ) ( op & 63 )
+
+class gte
+{
+public:
+	gte() : m_sf(0), m_mac0(0), m_mac1(0), m_mac2(0), m_mac3(0)
+	{
 	}
 
-	return count;
-}
+	gte_pair m_cp2cr[ 32 ];
+	gte_pair m_cp2dr[ 32 ];
 
-static inline INT32 count_leading_ones_32(UINT32 data)
-{
-	return count_leading_zeros_32(~data);
-}
+	uint32_t getcp2dr( uint32_t pc, int reg );
+	void setcp2dr( uint32_t pc, int reg, uint32_t value );
+	uint32_t getcp2cr( uint32_t pc, int reg );
+	void setcp2cr( uint32_t pc, int reg, uint32_t value );
+	int docop2( uint32_t pc, int gteop );
+
+protected:
+	class int44
+	{
+	public:
+		int44( int64_t value ) :
+			m_value( value ),
+			m_positive_overflow( value > 0x7ffffffffff ),
+			m_negative_overflow( value < -0x80000000000 )
+		{
+		}
+
+		int44( int64_t value, bool positive_overflow, bool negative_overflow ) :
+			m_value( value ),
+			m_positive_overflow( positive_overflow ),
+			m_negative_overflow( negative_overflow )
+		{
+		}
+
+		int44 operator+( int64_t add )
+		{
+			int64_t value = gte_sext44( m_value + add );
+
+			return int44( value,
+				m_positive_overflow || ( value < 0 && m_value >= 0 && add >= 0 ),
+				m_negative_overflow || ( value >= 0 && m_value < 0 && add < 0 ) );
+		}
+
+		bool positive_overflow()
+		{
+			return m_positive_overflow;
+		}
+
+		bool negative_overflow()
+		{
+			return m_negative_overflow;
+		}
+
+		int64_t value()
+		{
+			return m_value;
+		}
+
+	private:
+		int64_t m_value;
+		bool m_positive_overflow;
+		bool m_negative_overflow;
+	};
+
+	int32_t LIM( int32_t value, int32_t max, int32_t min, uint32_t flag );
+	int32_t BOUNDS( int44 a, int max_flag, int min_flag );
+	int32_t A1( int44 a );
+	int32_t A2( int44 a );
+	int32_t A3( int44 a );
+	int32_t Lm_B1( int32_t a, int lm );
+	int32_t Lm_B2( int32_t a, int lm );
+	int32_t Lm_B3( int32_t a, int lm );
+	int32_t Lm_B3_sf( int64_t value, int sf, int lm );
+	int32_t Lm_C1( int32_t a );
+	int32_t Lm_C2( int32_t a );
+	int32_t Lm_C3( int32_t a );
+	int32_t Lm_D( int64_t a, int sf );
+	uint32_t Lm_E( uint32_t result );
+	int64_t F( int64_t a );
+	int32_t Lm_G1( int64_t a );
+	int32_t Lm_G2( int64_t a );
+	int32_t Lm_H( int64_t value, int sf );
+
+	int m_sf;
+	int64_t m_mac0;
+	int64_t m_mac1;
+	int64_t m_mac2;
+	int64_t m_mac3;
+};
+
 
 #define VX0  ( m_cp2dr[ 0 ].sw.l )
 #define VY0  ( m_cp2dr[ 0 ].sw.h )
@@ -216,6 +318,7 @@ uint32_t gte::getcp2dr( uint32_t pc, int reg )
 void gte::setcp2dr( uint32_t pc, int reg, uint32_t value )
 {
 	GTELOG( pc, "set CP2DR%u=%08x", reg, value );
+
 	switch( reg )
 	{
 	case 15:
@@ -231,7 +334,7 @@ void gte::setcp2dr( uint32_t pc, int reg, uint32_t value )
 		break;
 
 	case 30:
-		LZCR = (value & 0x80000000) == 0 ? count_leading_zeros_32(value) : count_leading_ones_32(value);
+		LZCR = (value & 0x80000000) == 0 ? gte_clz32(value) : gte_clz32(~value);
 		break;
 
 	case 31:
@@ -309,7 +412,7 @@ static inline uint32_t gte_divide( uint16_t numerator, uint16_t denominator )
 {
 	if( numerator < ( denominator * 2 ) )
 	{
-		static uint8_t table[] =
+		static const uint8_t table[] =
 		{
 			0xff, 0xfd, 0xfb, 0xf9, 0xf7, 0xf5, 0xf3, 0xf1, 0xef, 0xee, 0xec, 0xea, 0xe8, 0xe6, 0xe4, 0xe3,
 			0xe1, 0xdf, 0xdd, 0xdc, 0xda, 0xd8, 0xd6, 0xd5, 0xd3, 0xd1, 0xd0, 0xce, 0xcd, 0xcb, 0xc9, 0xc8,
@@ -330,14 +433,14 @@ static inline uint32_t gte_divide( uint16_t numerator, uint16_t denominator )
 			0x00
 		};
 
-		int shift = count_leading_zeros_32( denominator ) - 16;
+		int shift = gte_clz16( denominator );
 
 		int r1 = ( denominator << shift ) & 0x7fff;
 		int r2 = table[ ( ( r1 + 0x40 ) >> 7 ) ] + 0x101;
 		int r3 = ( ( 0x80 - ( r2 * ( r1 + 0x8000 ) ) ) >> 8 ) & 0x1ffff;
 		uint32_t reciprocal = ( ( r2 * r3 ) + 0x80 ) >> 8;
 
-		return (uint32_t)( ( ( (uint64_t) reciprocal * ( numerator << shift ) ) + 0x8000 ) >> 16 );
+		return uint32_t( ( ( uint64_t(reciprocal) * ( numerator << shift ) ) + 0x8000 ) >> 16 );
 	}
 
 	return 0xffffffff;
@@ -941,4 +1044,29 @@ int gte::docop2( uint32_t pc, int gteop )
 	//logerror( "%08x: unknown GTE op %08x\n", pc, gteop );
 
 	return 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// FBNeo glue
+
+static gte psx_gte;
+
+void PsxGteReset()
+{
+	memset(psx_gte.m_cp2cr, 0, sizeof(psx_gte.m_cp2cr));
+	memset(psx_gte.m_cp2dr, 0, sizeof(psx_gte.m_cp2dr));
+}
+
+UINT32 PsxGteReadData(INT32 reg)            { return psx_gte.getcp2dr(0, reg); }
+void   PsxGteWriteData(INT32 reg, UINT32 v) { psx_gte.setcp2dr(0, reg, v); }
+UINT32 PsxGteReadCtrl(INT32 reg)            { return psx_gte.getcp2cr(0, reg); }
+void   PsxGteWriteCtrl(INT32 reg, UINT32 v) { psx_gte.setcp2cr(0, reg, v); }
+void   PsxGteCommand(UINT32 op)             { psx_gte.docop2(0, op); }
+
+void PsxGteScan(INT32 nAction)
+{
+	ScanVar(psx_gte.m_cp2cr, sizeof(psx_gte.m_cp2cr), "GTE CR");
+
+	ScanVar(psx_gte.m_cp2dr, sizeof(psx_gte.m_cp2dr), "GTE DR");
 }
