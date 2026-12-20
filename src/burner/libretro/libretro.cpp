@@ -29,12 +29,17 @@
 #ifdef BUILD_MEGADRIVE
 #include "segacdlist.h"
 #endif
+#ifdef BUILD_PSX
+#include "psxcdlist.h"
+#endif
 
 #include <file/file_path.h>
 
 #include <streams/file_stream.h>
 #include <retro_dirent.h>
 #include <string/stdstring.h>
+
+#define HAS_CDEMU (defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE) || defined(BUILD_PSX))
 
 #define PRINTF_BUFFER_SIZE 512
 
@@ -392,12 +397,12 @@ void retro_set_environment(retro_environment_t cb)
 	static const struct retro_subsystem_rom_info subsystem_rom[] = {
 		{ "Rom", "zip|7z", true, true, true, NULL, 0 },
 	};
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
+#if HAS_CDEMU
 	static const struct retro_subsystem_rom_info subsystem_iso[] = {
 #ifdef INCLUDE_CHD_SUPPORT
-		{ "Iso", "ccd|cue|chd",    true, true, true, NULL, 0 },
+		{ "Iso", "ccd|cue|chd|m3u", true, true, true, NULL, 0 },
 #else
-		{ "Iso", "ccd|cue",        true, true, true, NULL, 0 },
+		{ "Iso", "ccd|cue|m3u",     true, true, true, NULL, 0 },
 #endif
 	};
 #endif
@@ -455,6 +460,9 @@ void retro_set_environment(retro_environment_t cb)
 #endif
 #ifdef BUILD_PCE
 		{ "Nec PC-Engine CD",                    "pcecd",  subsystem_iso, 1, RETRO_GAME_TYPE_PCECD  },
+#endif
+#ifdef BUILD_PSX
+		{ "Sony PSX",                            "psx",    subsystem_iso, 1, RETRO_GAME_TYPE_PSX    },
 #endif
 		{ NULL },
 	};
@@ -1942,7 +1950,7 @@ static void SetUguiError(const char* error)
 	gui_set_window_title("FBNeo Error");
 }
 
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
+#if HAS_CDEMU
 // disk control (multi-disc games), for the cd drivers that handle the tray
 #define DISC_MAX 16
 
@@ -2251,7 +2259,7 @@ static bool retro_load_game_common()
 
 		// If the game is a bios, let's stop here (cd systems can be flagged as bios, they are launched with a disc)
 		if ((BurnDrvGetFlags() & BDF_BOARDROM)
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
+#if HAS_CDEMU
 		 && CDEmuImage[0] == '\0'
 #endif
 		) {
@@ -2283,9 +2291,9 @@ static bool retro_load_game_common()
 		nBurnLayer    = 0xff;
 		nSpriteEnable = 0xff;
 
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
+#if HAS_CDEMU
 		// Start CD reader emulation if needed, the disc identifies the game (cheats, nvram...)
-		if (nGameType == RETRO_GAME_TYPE_NEOCD || nGameType == RETRO_GAME_TYPE_PCECD || nGameType == RETRO_GAME_TYPE_SEGACD) {
+		if (nGameType == RETRO_GAME_TYPE_NEOCD || nGameType == RETRO_GAME_TYPE_PCECD || nGameType == RETRO_GAME_TYPE_SEGACD || nGameType == RETRO_GAME_TYPE_PSX) {
 			const char* ext = path_get_extension(CDEmuImage);
 			if (!string_is_equal_noncase(ext, "cue")
 			 && !string_is_equal_noncase(ext, "ccd")
@@ -2324,6 +2332,12 @@ static bool retro_load_game_common()
 			if (nGameType == RETRO_GAME_TYPE_SEGACD) {
 				SegaCDInfo_Init();
 				HandleMessage(RETRO_LOG_INFO, "[FBNeo] Starting Sega CD\n");
+			}
+#endif
+#ifdef BUILD_PSX
+			if (nGameType == RETRO_GAME_TYPE_PSX) {
+				PsxCDInfo_Init();
+				HandleMessage(RETRO_LOG_INFO, "[FBNeo] Starting PSX\n");
 			}
 #endif
 		}
@@ -2447,7 +2461,7 @@ static bool retro_load_game_common()
 		CheevosInit();
 
 		// Loading minimal savestate (handle some machine settings)
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE)
+#if HAS_CDEMU
 		snprintf_nowarn (g_autofs_path, sizeof(g_autofs_path), "%s%cfbneo%c%s.fs", g_save_dir, PATH_DEFAULT_SLASH_C(), PATH_DEFAULT_SLASH_C(), (IsCDGame() ? CDInfo_GamePrefix() : BurnDrvGetText(DRV_NAME)));
 #else
 		snprintf_nowarn (g_autofs_path, sizeof(g_autofs_path), "%s%cfbneo%c%s.fs", g_save_dir, PATH_DEFAULT_SLASH_C(), PATH_DEFAULT_SLASH_C(), BurnDrvGetText(DRV_NAME));
@@ -2510,7 +2524,7 @@ end:
 			BurnDrvExit();
 		nBurnDrvActive = ~0U;
 	}
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE)
+#if HAS_CDEMU
 	if (bCDEmuStarted) {
 		CDEmuExit();
 	}
@@ -2616,7 +2630,7 @@ bool retro_load_game(const struct retro_game_info *info)
 	if (!info)
 		return false;
 
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE)
+#if HAS_CDEMU
 	CDEmuImage[0] = '\0';
 #endif
 
@@ -2790,6 +2804,20 @@ bool retro_load_game(const struct retro_game_info *info)
 		ready = true;
 	}
 #endif
+#ifdef BUILD_PSX
+	if (!ready && (strcmp(g_rom_parent_dir, "psx")==0 || strncmp(g_driver_name, "psx_", 4)==0)) {
+		HandleMessage(RETRO_LOG_INFO, "[FBNeo] subsystem psx identified from parent folder\n");
+		prefix = "";
+		nGameType = RETRO_GAME_TYPE_PSX;
+		if (!SetCDEmuImage(szRomsetPath)) {
+			RomDataExit();
+			IpsPatchExit();
+			return false;
+		}
+		extract_basename(g_driver_name, "psx", sizeof(g_driver_name), prefix);
+		ready = true;
+	}
+#endif
 	if (!ready) {
 		extract_basename(g_driver_name, szRomsetPath, sizeof(g_driver_name), prefix);
 	}
@@ -2803,7 +2831,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 		return false;
 
 	nGameType = game_type;
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE)
+#if HAS_CDEMU
 	CDEmuImage[0] = '\0';
 #endif
 
@@ -2894,7 +2922,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 			prefix = "a26_";
 			break;
 #endif
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
+#if HAS_CDEMU
 #ifdef BUILD_NEOGEO
 		case RETRO_GAME_TYPE_NEOCD:
 #endif
@@ -2903,6 +2931,9 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 #endif
 #ifdef BUILD_MEGADRIVE
 		case RETRO_GAME_TYPE_SEGACD:
+#endif
+#ifdef BUILD_PSX
+		case RETRO_GAME_TYPE_PSX:
 #endif
 			prefix = "";
 			if (!SetCDEmuImage(info->path)) {
@@ -2930,6 +2961,10 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 	if(nGameType == RETRO_GAME_TYPE_SEGACD)
 		extract_basename(g_driver_name, "md_segacd", sizeof(g_driver_name), "");
 #endif
+#ifdef BUILD_PSX
+	if(nGameType == RETRO_GAME_TYPE_PSX)
+		extract_basename(g_driver_name, "psx", sizeof(g_driver_name), "");
+#endif
 
 	return retro_load_game_common();
 }
@@ -2955,7 +2990,7 @@ void retro_unload_game(void)
 		BurnDrvExit();
 		nBurnDrvActive = ~0U;
 	}
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE)
+#if HAS_CDEMU
 	if (bCDEmuStarted) {
 		CDEmuExit();
 	}
@@ -3000,8 +3035,8 @@ static void retro_incomplete_exit()
 		if (BurnNvramSave(g_autofs_path) == 0 && path_is_valid(g_autofs_path))
 			HandleMessage(RETRO_LOG_INFO, "[FBNeo] EEPROM succesfully saved to %s\n", g_autofs_path);
 		BurnDrvExit();
-#if defined(BUILD_NEOGEO) || defined(BUILD_PCE) || defined(BUILD_MEGADRIVE)
-		if (nGameType == RETRO_GAME_TYPE_NEOCD || nGameType == RETRO_GAME_TYPE_PCECD || nGameType == RETRO_GAME_TYPE_SEGACD)
+#if HAS_CDEMU
+		if (nGameType == RETRO_GAME_TYPE_NEOCD || nGameType == RETRO_GAME_TYPE_PCECD || nGameType == RETRO_GAME_TYPE_SEGACD || nGameType == RETRO_GAME_TYPE_PSX)
 			CDEmuExit();
 #endif
 		nBurnDrvActive = ~0U;

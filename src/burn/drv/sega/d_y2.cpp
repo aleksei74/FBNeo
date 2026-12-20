@@ -2791,7 +2791,7 @@ static INT32 MemIndex()
 
 	AllRam			= Next;
 
-	DrvRAM			= Next; Next += RAM_SIZE;
+	// (DrvRAM: Mips3AllocRam(), which the recompiler's fast memory can show)
 	DrvBackup		= Next; Next += BACKUP_SIZE;
 	DrvJvsRAM		= Next; Next += 0x4000;
 	DrvRamWritten	= Next; Next += RAM_SIZE >> 12;
@@ -2873,6 +2873,7 @@ static INT32 DrvInit(UINT16 seed, const UINT8 *data_bits, const UINT8 *key_bits,
 	if ((AllMem = (UINT8 *)BurnMalloc(nLen)) == NULL) return 1;
 	memset(AllMem, 0, nLen);
 	MemIndex();
+	if ((DrvRAM = Mips3AllocRam(RAM_SIZE)) == NULL) return 1;
 
 	for (INT32 i = 0; i < snd_roms; i++) {
 		if (BurnLoadRom(DrvSndROM + i * 0x8000000, i, 1)) return 1;
@@ -2973,6 +2974,8 @@ static INT32 DrvExit()
 	}
 
 	BurnFree(AllMem);
+	Mips3FreeRam(DrvRAM);
+	DrvRAM = NULL;
 	BurnFree(DrawLut);
 	DrawLut = NULL;
 
@@ -3297,7 +3300,7 @@ struct BurnDriver BurnDrvKof2002um = {
 	"kof2002um", NULL, "systemy2", NULL, "2009",
 	"The King of Fighters - Fuchou Zhi Lu (Chinese/English)\0", NULL, "SNK Playmore / New Channel", "System Board Y2",
 	NULL, NULL, NULL, NULL,
-	BDF_GAME_WORKING, 2, HARDWARE_SEGA_MISC, GBF_VSFIGHT, 0,
+	BDF_GAME_WORKING, 2, HARDWARE_SEGA_MISC, GBF_VSFIGHT, FBF_KOF,
 	NULL, kof2002umRomInfo, kof2002umRomName, kof2002umHDDInfo, kof2002umHDDName, NULL, NULL, Y2InputInfo, Y2DIPInfo,
 	kof2002umInit, DrvExit, DrvFrame, DrvDraw, DrvScan, &DrvRecalc, 0,
 	640, 480, 4, 3
@@ -3330,7 +3333,7 @@ struct BurnDriver BurnDrvKof2002umj = {
 	"kof2002umj", "kof2002um", "systemy2", NULL, "2009",
 	"The King of Fighters 2002 - Unlimited Match (Japanese/English)\0", NULL, "SNK Playmore", "System Board Y2",
 	NULL, NULL, NULL, NULL,
-	BDF_GAME_WORKING | BDF_CLONE, 2, HARDWARE_SEGA_MISC, GBF_VSFIGHT, 0,
+	BDF_GAME_WORKING | BDF_CLONE, 2, HARDWARE_SEGA_MISC, GBF_VSFIGHT, FBF_KOF,
 	NULL, kof2002umjRomInfo, kof2002umjRomName, kof2002umjHDDInfo, kof2002umjHDDName, NULL, NULL, Y2InputInfo, Y2DIPInfo,
 	kof2002umjInit, DrvExit, DrvFrame, DrvDraw, DrvScan, &DrvRecalc, 0,
 	640, 480, 4, 3

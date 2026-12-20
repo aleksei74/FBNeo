@@ -40,10 +40,11 @@ all_cpu = {
     'mb86233': {'desc': 'Fujitsu MB86233 (TGP)', 'sources': ['mb86233/mb86233.cpp'], 'inc': ['mb86233']},
     'mb86235': {'desc': 'Fujitsu MB86235 (TGPx4)', 'sources': ['mb86235/mb86235.cpp'], 'inc': ['mb86235']},
     'mb88xx': {'desc': 'Fujitsu MB88xx', 'sources': ['mb88xx/mb88xx.cpp'], 'inc': ['mb88xx']},
-    'mips3': {'desc': 'MIPS III', 'sources': ['mips3/mips3.cpp', 'mips3_intf.cpp'], 'inc': ['mips3']},
+    'mips3': {'desc': 'MIPS III', 'sources': ['mips3/mips3.cpp', 'mips3_intf.cpp', 'drc/frontends/mips3/mips3_jit.cpp', 'drc/frontends/mips3/mips3_runtime.cpp'], 'inc': ['mips3']},
     'mn10200': {'desc': 'Panasonic MN10200', 'sources': ['mn10200/mn10200.cpp'], 'inc': ['mn10200']},
     'nec': {'desc': 'NEC V30 / V33', 'sources': ['nec/nec.cpp', 'nec/v25.cpp', 'nec_intf.cpp'], 'inc': ['nec']},
     'pic16c5x': {'desc': 'Microchip PIC16C5x', 'sources': ['pic16c5x/pic16c5x.cpp', 'pic16c5x_intf.cpp'], 'inc': ['pic16c5x']},
+    'psx': {'desc': 'Sony PlayStation (R3000A, GTE, GPU, MDEC, SPU)', 'sources': ['psx/psx.cpp', 'psx/psx_gpu.cpp', 'psx/psx_gte.cpp', 'psx/psx_mdec.cpp', 'psx/psx_spu.cpp'], 'inc': ['psx']},
     'rv32': {'desc': 'RISC-V RV32IM', 'sources': ['rv32/rv32.cpp'], 'inc': ['rv32']},
     's2650': {'desc': 'Signetics S2650', 'sources': ['s2650/s2650.cpp', 's2650_intf.cpp'], 'inc': ['s2650']},
     'sh2': {'desc': 'Hitachi SH-2', 'sources': ['sh2/sh2.cpp'], 'inc': ['sh2']},
@@ -109,10 +110,18 @@ endif
 # Static library — all enabled CPU core objects go here
 # =============================================================================
 
+# the dynamic recompiler framework (src/cpu/drc): a library of its own
+subdir('drc')
+
 cpu_lib_inc = ['..', '../burn'] + cpu_include_dirs
 
 cpu_defs = platform_math_defs
 cpu_cpp_args = cpu_defs + common_cpp_warning_args
+# the MIPS3 core with its recompiler, used when bBurnUseRecompiler asks
+if enabled_components.contains('mips3')
+    cpu_cpp_args += ['-DMIPS3_FBDRC']
+    cpu_cpp_args += drc_cpp_args
+endif
 cpu_lib = static_library(
     'cpu',
     cpu_sources,
@@ -125,6 +134,6 @@ cpu_lib = static_library(
 # Dependency object — consumers get the library + all CPU public and
 # internal include directories so they can include <hmcs40.h> etc.
 cpu_dep = declare_dependency(
-    link_with: cpu_lib,
+    link_with: [cpu_lib, drc_lib],
     include_directories: include_directories(cpu_include_dirs),
 )

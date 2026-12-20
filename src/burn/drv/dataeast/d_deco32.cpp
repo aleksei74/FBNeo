@@ -5286,3 +5286,47 @@ struct BurnDriver BurnDrvDragngunj = {
 	DragngunInit, DrvExit, DrvFrame, DragngunDraw, DrvScan, &DrvRecalc, 0x800,
 	320, 240, 4, 3
 };
+
+//========================
+// Add Korean Translation
+//========================
+
+// Fighter's History (Korean Translation 41-07, DE-0395-1 PCB)
+
+static struct BurnRomInfo fghthistkRomDesc[] = {
+	{ "lb00k.1f",		0x080000, 0x7bb37c06, 1 | BRF_PRG | BRF_ESS }, //  0 ARM Code
+	{ "lb01k.2f",		0x080000, 0x64e47a2f, 1 | BRF_PRG | BRF_ESS }, //  1
+
+	{ "lb02.18k",		0x010000, 0x5fd2309c, 2 | BRF_PRG | BRF_ESS }, //  2 HUC6280 Code
+
+	{ "mbf00-8k.8a",	0x100000, 0xd7347934, 3 | BRF_GRA },           //  3 Tilemap 0&1 Tiles & Characters (Encrypted)
+
+	{ "mbf01-8.9a",		0x100000, 0x0c6ed2eb, 4 | BRF_GRA },           //  4 Tilemap 2&3 Tiles (Encrypted)
+
+	{ "mbf02-16k.16d",	0x200000, 0x1ccbd5b8, 5 | BRF_GRA },           //  5 Sprites (chip #0)
+	{ "mbf04-16k.18d",	0x200000, 0xc5434135, 5 | BRF_GRA },           //  6
+	{ "mbf03-16.17d",	0x200000, 0x37d25c75, 5 | BRF_GRA },           //  7
+	{ "mbf05-16.19d",	0x200000, 0x137be66d, 5 | BRF_GRA },           //  8
+
+	{ "mbf06.15k",		0x080000, 0xfb513903, 6 | BRF_SND },           //  9 MSM6295 #0 Samples
+
+	{ "mbf07.16k",		0x080000, 0x51d4adc7, 7 | BRF_SND },           // 10 MSM6295 #1 Samples
+
+	{ "kt-00.8j",		0x000200, 0x7294354b, 0 | BRF_OPT },           // 11 Unused PROM
+
+	{ "ve-00.3d",		0x000117, 0x384d316c, 0 | BRF_OPT },           // 12 PLDs
+	{ "ve-01a.4d",		0x000117, 0x109613c8, 0 | BRF_OPT },           // 13
+};
+
+STD_ROM_PICK(fghthistk)
+STD_ROM_FN(fghthistk)
+
+struct BurnDriver BurnDrvFghthistk = {
+	"fghthistk", "fghthist", NULL, NULL, "2026",
+	"Fighter's History (Korean Translation 41-07, DE-0395-1 PCB)\0", NULL, "Data East Corporation", "DECO 32",
+	L"Fighter's History (Korean Translation 41-07, DE-0395-1 PCB)\0\uD30C\uC774\uD130\uC988 \uD788\uC2A4\uD1A0\uB9AC (\uD55C\uAD6D\uC5B4 \uBC88\uC5ED 41-07, DE-0395-1 PCB)\0", NULL, NULL, NULL,
+	BDF_GAME_WORKING | BDF_CLONE | BDF_HACK | BDF_HISCORE_SUPPORTED, 2, HARDWARE_PREFIX_DATAEAST, GBF_VSFIGHT, 0,
+	NULL, fghthistkRomInfo, fghthistkRomName, NULL, NULL, NULL, NULL, FghthistInputInfo, FghthistDIPInfo,
+	FghthistInit, DrvExit, DrvFrame, FghthistDraw, DrvScan, &DrvRecalc, 0x800,
+	320, 240, 4, 3
+};
